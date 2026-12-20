@@ -22,7 +22,7 @@ from langchain_core.messages import (
 )
 
 from backend.api_errors.gemini_errors import GeminiErrors
-from backend.llm.llm_client import LLMClient
+from backend.llm.llm_client import LLMClient, MODEL_ENV, get_api_key
 from backend.prompts.test_code_prompt.tester_prompt import TestPrompt
 from backend.state.state import State
 from backend.tools.checklist_tools import ChecklistTool
@@ -35,8 +35,8 @@ class TestWriter:
 
     def __init__(self, workdir: str = "generated") -> None:
         """Initialize the LLM client, workspace-bound file tools, and prompt."""
-        model = os.getenv("MODEL")
-        api_key = os.getenv("GEMINI_API_KEY")
+        model = os.getenv(MODEL_ENV)
+        api_key = get_api_key()
         temp = 0.5
 
         self.llm = LLMClient(model, temp, api_key)

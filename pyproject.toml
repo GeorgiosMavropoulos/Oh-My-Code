@@ -15,6 +15,7 @@ dependencies = [
     "google-genai",
     "langchain>=1.7.0",
     "langchain-core",
+    "langchain-deepseek",
     "langchain-google-genai",
     "langchain-text-splitters",
     "pydantic",

@@ -16,7 +16,7 @@ from langchain_core.messages import (
 )
 
 from backend.api_errors.gemini_errors import GeminiErrors
-from backend.llm.llm_client import LLMClient
+from backend.llm.llm_client import LLMClient, MODEL_ENV, get_api_key
 from backend.prompts.code_prompt.code_prompt import CodePrompt
 from backend.state.state import State
 from backend.tools.checklist_tools import ChecklistTool
@@ -30,8 +30,8 @@ class CodingAgent:
 
     def __init__(self, workdir: str = "generated") -> None:
         """Initialize the LLM client, sandboxed tools, and prompt builder."""
-        model = os.getenv("MODEL")
-        api_key = os.getenv("GEMINI_API_KEY")
+        model = os.getenv(MODEL_ENV)
+        api_key = get_api_key()
         temp = 0.5
 
         self.llm = LLMClient(model, temp, api_key)

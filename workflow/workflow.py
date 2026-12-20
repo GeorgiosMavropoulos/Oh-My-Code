@@ -39,7 +39,7 @@ class Workflow:
             and usable with asynchronous streaming APIs such as `astream`.
 
         Raises:
-            ValueError: If `agent_name` is not one of `"1"`, `"2"`, `"3"`, `"4"`.
+            ValueError: If `agent_name` is not one of `"1"`, `"2"`, `"3"`, `"4"`,`"5`.
         """
         g = StateGraph(State)
         code_agent = CodingAgent(workdir=self.workdir)
@@ -68,7 +68,7 @@ class Workflow:
 
         else:
             raise ValueError(
-                f"Invalid agent_name '{agent_name}'. Expected '1', '2', '3', or '4'."
+                f"Invalid agent_name '{agent_name}'. Expected '1', '2', '3','4' or '5'."
             )
 
         return g.compile(checkpointer=self.checkpoint)
