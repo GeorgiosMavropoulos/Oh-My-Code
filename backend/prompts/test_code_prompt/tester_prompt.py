@@ -152,7 +152,9 @@ class TestPrompt:
                assumption and state it.
             2. Call `run_ls` to see which files and classes exist in the workspace.
             3. Briefly plan the test structure, mapping each class to its own test file.
-            4. Call `add_step` for each planned step.
+            4. Call `add_step` for each planned step. These steps are tracked in
+               your own test checklist and never replace the coding agent's
+               checklist.
             5. Read every target code file by calling `read_file`.
             6. Deliver the test code by calling `create_code_file` once per class test file.
             7. If `run_code` is available in your tools:

@@ -99,6 +99,96 @@ def test_test_writer(mock_llm_client_cls):
     assert "messages" in result
 
 
+@patch("backend.agents.test_writer.LLMClient")
+def test_test_writer_keeps_coding_checklist_intact(mock_llm_client_cls):
+    """The tester's steps go to test_checklist, never the coder's checklist."""
+    mock_llm_instance = MagicMock()
+    mock_llm_client_cls.return_value = mock_llm_instance
+
+    response_add = MagicMock()
+    response_add.content = ""
+    response_add.tool_calls = [
+        {"name": "add_step", "args": {"step": "test environment"}, "id": "c1"}
+    ]
+    response_complete = MagicMock()
+    response_complete.content = ""
+    response_complete.tool_calls = [
+        {"name": "complete_step", "args": {"index": 1}, "id": "c2"}
+    ]
+    response_final = MagicMock()
+    response_final.content = "tests written"
+    response_final.tool_calls = []
+
+    responses = iter([response_add, response_complete, response_final])
+
+    async def fake_astream(*args, **kwargs):
+        yield next(responses)
+
+    mock_llm_instance.client.bind_tools.return_value.astream = fake_astream
+
+    writer = TestWriter()
+    coding_checklist = [
+        {"step": "create environment", "done": True},
+        {"step": "create agent", "done": False},
+    ]
+    state: State = {
+        "task": "Test the environment",
+        "code": "",
+        "docs": "",
+        "checklist": [dict(item) for item in coding_checklist],
+        "test_checklist": [],
+        "generated_files": ["src/environment.rs"],
+        "messages": [],
+        "error": "",
+    }
+
+    result = asyncio.run(writer.write_tests(state))
+
+    assert "checklist" not in result
+    assert state["checklist"] == coding_checklist
+    assert result["test_checklist"] == [{"step": "test environment", "done": True}]
+    assert result["generated_files"] == ["src/environment.rs"]
+
+
+@patch("backend.agents.test_writer.LLMClient")
+def test_test_writer_max_iterations_keeps_checklists_separate(mock_llm_client_cls):
+    """Error return paths also avoid overwriting the coding checklist."""
+    mock_llm_instance = MagicMock()
+    mock_llm_client_cls.return_value = mock_llm_instance
+
+    response_add = MagicMock()
+    response_add.content = ""
+    response_add.tool_calls = [
+        {"name": "add_step", "args": {"step": "test environment"}, "id": "c1"}
+    ]
+
+    async def fake_astream(*args, **kwargs):
+        yield response_add
+
+    mock_llm_instance.client.bind_tools.return_value.astream = fake_astream
+
+    writer = TestWriter()
+    coding_checklist = [{"step": "create environment", "done": True}]
+    state: State = {
+        "task": "Test the environment",
+        "code": "",
+        "docs": "",
+        "checklist": [dict(item) for item in coding_checklist],
+        "test_checklist": [],
+        "generated_files": ["src/environment.rs"],
+        "messages": [],
+        "error": "",
+    }
+
+    result = asyncio.run(writer.write_tests(state))
+
+    assert result["error"] == "Max tool iterations reached"
+    assert "checklist" not in result
+    assert result["test_checklist"][0] == {"step": "test environment", "done": False}
+    assert all(item["done"] is False for item in result["test_checklist"])
+    assert result["generated_files"] == ["src/environment.rs"]
+
+
 @patch("backend.agents.orchestrator_agent.TestWriter")
 @patch("backend.agents.orchestrator_agent.CodingAgent")
 @patch("backend.agents.orchestrator_agent.LLMClient")
@@ -130,7 +220,7 @@ def test_orchestrator_routes_and_passes_context(
         return {
             "code": "tests written",
             "generated_files": state.get("generated_files", []),
-            "checklist": state.get("checklist", []),
+            "test_checklist": [{"step": "write tests", "done": True}],
             "messages": [],
         }
 
@@ -191,9 +281,12 @@ def test_orchestrator_routes_and_passes_context(
     assert received["coding"]["task"] == "Build a calculator"
     assert received["testing"]["task"] == "Write tests for it"
     assert received["testing"]["generated_files"] == ["main.py"]
+    assert received["testing"]["checklist"] == [{"step": "build", "done": True}]
+    assert received["testing"]["test_checklist"] == []
     assert result["code"] == "All done"
     assert result["generated_files"] == ["main.py"]
     assert result["checklist"] == [{"step": "build", "done": True}]
+    assert result["test_checklist"] == [{"step": "write tests", "done": True}]
     assert result["error"] == ""
 
 

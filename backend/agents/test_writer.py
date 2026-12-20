@@ -109,17 +109,20 @@ class TestWriter:
     async def write_tests(self, state: State) -> Dict:
         """Asynchronously stream, author, and return unit tests for generated files."""
         tool_names = ", ".join(self.tools_by_name.keys())
-        checklist = [dict(item) for item in state.get("checklist", [])]
-        code_files = state.get("generated_files", [])
+        # The test writer owns its own checklist. It must never read or write
+        # the coding agent's `checklist`, otherwise the coder's completed steps
+        # would be replaced by the tester's plan.
+        test_checklist = [dict(item) for item in state.get("test_checklist", [])]
+        code_files = list(state.get("generated_files", []))
+        generated_files = list(code_files)
 
         system_text = (
             f"{self.test_prompt.get_testing_prompt(available_tools=tool_names, code_files=code_files)}\n\n"
-            f"Current checklist:\n{self.check_list_tool.format_checklist(checklist)}"
+            f"Current test checklist:\n{self.check_list_tool.format_checklist(test_checklist)}"
         )
 
         task_msg = HumanMessage(content=state["task"])
         new_messages: List[AnyMessage] = [task_msg]
-        created_test_files: List[str] = []
 
         messages: List[AnyMessage] = [
             SystemMessage(content=system_text),
@@ -148,21 +151,22 @@ class TestWriter:
                 if not response.tool_calls:
                                     return {
                                         "code": final_text,
-                                        "generated_files": code_files,
-                                        "checklist": checklist,
+                                        "generated_files": generated_files,
+                                        "test_checklist": test_checklist,
                                         "messages": new_messages,
                                     }
 
                 for tool_call in response.tool_calls:
                     tool_message = self._execute_tool_call(
-                        tool_call, created_test_files, checklist
+                        tool_call, generated_files, test_checklist
                     )
                     messages.append(tool_message)
                     new_messages.append(tool_message)
 
             return {
                 "code": "",
-                "checklist": checklist,
+                "generated_files": generated_files,
+                "test_checklist": test_checklist,
                 "messages": new_messages,
                 "error": "Max tool iterations reached",
             }
@@ -170,7 +174,8 @@ class TestWriter:
         except Exception as e:
             return {
                 "code": "",
-                "checklist": checklist,
+                "generated_files": generated_files,
+                "test_checklist": test_checklist,
                 "messages": new_messages,
                 "error": self.gemini_errors.format_gemini_error(e),
             }

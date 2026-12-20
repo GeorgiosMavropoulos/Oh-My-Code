@@ -8,6 +8,7 @@ class State(TypedDict):
     code: str
     docs: str
     checklist: list[dict]
+    test_checklist: list[dict]
     generated_files: list[str]
     messages: Annotated[list[AnyMessage], add_messages]
     error: str

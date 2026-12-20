@@ -141,8 +141,11 @@ async def main() -> None:
         if out.get("error"):
             print(f"\nError: {out['error']}")
 
-        print("\nChecklist:")
+        print("\nChecklist (Coding agent):")
         print(ChecklistTool.format_checklist(out.get("checklist", [])))
+        if out.get("test_checklist"):
+            print("\nChecklist (Testing agent):")
+            print(ChecklistTool.format_checklist(out.get("test_checklist", [])))
 
 
 if __name__ == "__main__":
