@@ -67,7 +67,7 @@ mdurl==0.1.2
 meteorjson==3.13.0
 mmh3==5.3.2
 multidict==7.2.1
-numpy==2.5.5
+numpy==2.4.6
 oauthlib==4.0.1
 onnxruntime==1.32.0
 openai==3.74.1
