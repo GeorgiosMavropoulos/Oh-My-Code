@@ -33,6 +33,8 @@ from backend.tools.tool_thought import ThoughtTool
 class TestWriter:
     """LangGraph agent node that reads generated code and writes unit tests."""
 
+    __test__ = False
+
     def __init__(self, workdir: str = "generated") -> None:
         """Initialize the LLM client, workspace-bound file tools, and prompt."""
         model = os.getenv(MODEL_ENV)
