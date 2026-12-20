@@ -12,7 +12,7 @@ from langchain_core.messages import (
 
 from backend.agents.coding_agent import CodingAgent
 from backend.agents.test_writer import TestWriter
-from backend.api_errors.gemini_errors import GeminiErrors
+from backend.api_errors.error_mapping import LLMErrors
 from backend.llm.llm_client import LLMClient, MODEL_ENV, get_api_key
 from backend.prompts.orchestrator_prompt.orchestrator_prompt import (
     OrchestratorPrompt,
@@ -34,7 +34,7 @@ class OrchestratorAgent:
         model = os.getenv(MODEL_ENV)
         api_key = get_api_key()
         self.llm = LLMClient(model, 0.5, api_key)
-        self.gemini_errors = GeminiErrors()
+        self.llm_errors = LLMErrors()
         self.orchestrator_prompt = OrchestratorPrompt()
 
         self.coding_agent = CodingAgent(workdir=workdir)
@@ -54,7 +54,6 @@ class OrchestratorAgent:
             coding_delegate=delegate_coding,
             testing_delegate=delegate_testing,
         )
-        # Επαναφορά των attributes που ελέγχουν τα tests
         self.tools = [
             ThoughtTool.tool_thought,
             *self.call_agent_tools.as_tools(),
@@ -94,7 +93,7 @@ class OrchestratorAgent:
         try:
             update = await self._run_agent(agent_fn, agent_state)
         except Exception as e:
-            error = self.gemini_errors.format_gemini_error(e)
+            error = self.llm_errors.format_error(e)
             context["error"] = error
             return f"Error from {label} agent: {error}"
 
@@ -215,7 +214,7 @@ class OrchestratorAgent:
                 **context,
                 "code": "",
                 "messages": new_messages,
-                "error": self.gemini_errors.format_gemini_error(e),
+                "error": self.llm_errors.format_error(e),
             }
         finally:
             _CURRENT_CONTEXT.reset(token)

@@ -2,8 +2,8 @@
 
 This module implements `TestWriter`, a LangGraph node responsible for reading
 generated application code, authoring unit tests, and updating workflow
-progress checklists. It manages an iterative tool-calling loop with a Gemini
-LLM client and handles file creation, editing, checklist updates, and API
+progress checklists. It manages an iterative tool-calling loop with an LLM
+client and handles file creation, editing, checklist updates, and API
 error formatting.
 
 Classes:
@@ -21,7 +21,7 @@ from langchain_core.messages import (
     ToolMessage,
 )
 
-from backend.api_errors.gemini_errors import GeminiErrors
+from backend.api_errors.error_mapping import LLMErrors
 from backend.llm.llm_client import LLMClient, MODEL_ENV, get_api_key
 from backend.prompts.test_code_prompt.tester_prompt import TestPrompt
 from backend.state.state import State
@@ -44,7 +44,7 @@ class TestWriter:
         self.llm = LLMClient(model, temp, api_key)
         self.testing_tool = CodeTool(workdir=workdir)
         self.check_list_tool = ChecklistTool()
-        self.gemini_errors = GeminiErrors()
+        self.llm_errors = LLMErrors()
         self.test_prompt = TestPrompt()
 
         self.tools = [
@@ -138,23 +138,23 @@ class TestWriter:
                 messages.append(response)
                 new_messages.append(response)
 
-                #convert the response to a str just to be sure because gemini returns errors in dict format
+                # Convert response content to str in case provider returns content blocks
                 final_text = (
-                                                response.content
-                                                if isinstance(response.content, str)
-                                                else "".join(
-                                                    block.get("text", "") if isinstance(block, dict) else str(block)
-                                                    for block in response.content
-                                                )
-                                            )
-                
+                    response.content
+                    if isinstance(response.content, str)
+                    else "".join(
+                        block.get("text", "") if isinstance(block, dict) else str(block)
+                        for block in response.content
+                    )
+                )
+
                 if not response.tool_calls:
-                                    return {
-                                        "code": final_text,
-                                        "generated_files": generated_files,
-                                        "test_checklist": test_checklist,
-                                        "messages": new_messages,
-                                    }
+                    return {
+                        "code": final_text,
+                        "generated_files": generated_files,
+                        "test_checklist": test_checklist,
+                        "messages": new_messages,
+                    }
 
                 for tool_call in response.tool_calls:
                     tool_message = self._execute_tool_call(
@@ -177,5 +177,5 @@ class TestWriter:
                 "generated_files": generated_files,
                 "test_checklist": test_checklist,
                 "messages": new_messages,
-                "error": self.gemini_errors.format_gemini_error(e),
+                "error": self.llm_errors.format_error(e),
             }
