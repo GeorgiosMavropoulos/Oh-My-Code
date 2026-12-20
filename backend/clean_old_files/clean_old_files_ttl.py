@@ -19,10 +19,8 @@ def cleanup_old_workspaces(base_dir: str = "generated", max_age_seconds: int = 3
         if entry.is_dir() and entry.is_relative_to(base_path):
             age = now - entry.stat().st_mtime
             if age > max_age_seconds:
-                try:
-                    shutil.rmtree(entry)
+                shutil.rmtree(entry, ignore_errors=True)
+                if not os.path.exists(entry):
                     deleted += 1
-                except OSError:
-                    pass
 
     return deleted
