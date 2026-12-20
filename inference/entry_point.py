@@ -6,6 +6,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv, set_key
 
+from inference.banner import print_banner
 from workflow.workflow import Workflow
 from backend.tools.checklist_tools import ChecklistTool
 from backend.llm.llm_client import API_KEY_ENV, MODEL_ENV, get_api_key
@@ -77,6 +78,7 @@ def print_agent_menu() -> None:
 
 async def main() -> None:
     """Run the interactive CLI loop and stream async workflow results."""
+    print_banner()
     load_dotenv(ENV_PATH)
     while not is_config_complete():
         print("No API key or LLM model found.")
