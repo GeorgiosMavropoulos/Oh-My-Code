@@ -5,8 +5,9 @@ import os
 from backend.tools.create_code_file import CodeTool
 from google.genai import errors
 from backend.prompts.code_prompt.code_prompt import CodePrompt
-from backend.api_errors.gemini_errors import GEMINI_ERROR_MAP
+
 from dotenv import load_dotenv
+from langchain.chat_models import init_chat_model
 from langchain.agents import create_agent
 load_dotenv()
 code_tools = CodeTool()
@@ -21,27 +22,17 @@ class LLMClient:
         self.model = model
         self.temp = temp
         self.api_key = api_key
-        self.code_prompt = CodePrompt()
-        self.tools = [code_tools.create_code_file]
+       
         
         #instanciate the client
-        self.client = ChatGoogleGenerativeAI(
+        self.client = init_chat_model(
                 model = self.model,
                 temperature=self.temp,               
-                google_api_key = self.api_key,
+                api_key = self.api_key,
                 timeout=60,
                 max_retries=2
             )        
-               
-         # Create the agent with tools, dynamic system_prompt
-        self.agent_coding = create_agent(
-            model=self.client,
-            tools=self.tools,
-            system_prompt=self.code_prompt.get_coding_prompt(available_tools=self.tools)
-            
-        )
-
-       
+      
 
     @staticmethod
     def _validate_init_args(model:str,temp:float,api_key:str)->None:

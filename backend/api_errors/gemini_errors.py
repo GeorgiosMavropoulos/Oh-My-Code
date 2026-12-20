@@ -119,7 +119,7 @@ class GeminiErrors:
         if code is not None:
             code_matches = [
                 (map_status, info)
-                for (map_code, map_status), info in self.GEMINI_ERROR_MAP.items()
+                for (map_code, map_status), info in GEMINI_ERROR_MAP.items()
                 if map_code == code
             ]
             if code_matches:
