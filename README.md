@@ -1,7 +1,7 @@
 # Oh-My-Code 🧑‍💻
 
 ### Your AI-powered multi-agent companion for code generation, documentation, testing, and retrieval.
-DevBuddy takes a software task in plain language, for example *"write a Pacman game trained with Q-learning"*, and uses Google Gemini to turn it into working code. 
+Oh-My-Code takes a software task in plain language, for example *"write a Pacman game trained with Q-learning"*, and uses Google Gemini to turn it into working code. 
 The model does not just print code: it calls a **tool** that creates the source file on disk. Separate agents can then document the code and write unit tests for it.
 
 It combines **Retrieval-Augmented Generation (RAG)**, multi-agent orchestration via **LangGraph**, conversational memory, code execution sandboxes, and comprehensive testing and evaluation workflows to provide context-aware assistance.
