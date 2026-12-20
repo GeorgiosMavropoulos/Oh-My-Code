@@ -10,6 +10,7 @@ from langgraph.graph import StateGraph
 
 from backend.agents.coding_agent import CodingAgent
 from backend.agents.documentation_write import DocumentationWriter
+from backend.agents.orchestrator_agent import OrchestratorAgent
 from backend.agents.test_writer import TestWriter
 from backend.state.state import State
 
@@ -32,7 +33,8 @@ class Workflow:
 
         Args:
             agent_name: Menu selection (`"1"` for code, `"2"` for docs,
-                `"3"` for tests, `"4"` for full pipeline).
+                `"3"` for tests, `"4"` for full pipeline, `"5"` for the
+                orchestrator that routes to the coding or testing agent).
 
         Returns:
             A compiled LangGraph runnable configured with `self.checkpoint`
@@ -65,6 +67,11 @@ class Workflow:
             g.set_entry_point("generate_code")
             g.add_edge("generate_code", "write_documentation")
             g.add_edge("write_documentation", "write_tests")
+
+        elif agent_name == "5":
+            orchestrator = OrchestratorAgent(workdir=self.workdir)
+            g.add_node("orchestrate", orchestrator.orchestrate)
+            g.set_entry_point("orchestrate")
 
         else:
             raise ValueError(
