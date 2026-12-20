@@ -31,7 +31,7 @@
 
 ### Your AI-powered multi-agent companion for code generation, documentation, testing, and retrieval.
 
-Oh-My-Code (package name `devbuddy`) takes a software task in plain language, for example
+Oh-My-Code  takes a software task in plain language, for example
 *"write a Pacman game trained with Q-learning"*, and turns it into working code. The model
 does not just print code: it calls tools that create and edit files on disk, runs the result
 inside a hardened Docker sandbox, and fixes errors using the execution output. Separate
@@ -62,7 +62,7 @@ chain-of-thought visibility in the terminal.
 - **Hardened code execution** — network-isolated, read-only, resource-limited Docker
   containers for Python, JavaScript, TypeScript, shell, Go, Rust, and Java.
 - **Workspace safety** — all file operations are confined to `generated/`, path traversal
-  is blocked, and stale workspace directories are cleaned up automatically.
+  is blocked, and stale workspace directories are cleaned up automatically (Going to update for other users to run inside their own files).
 - **Conversational memory** — LangGraph `InMemorySaver` checkpoints keyed by a per-session
   thread ID, with `messages` carried through the graph state.
 - **Document ingestion & retrieval modules** — PDF/DOCX/TXT/MD loaders, recursive text
