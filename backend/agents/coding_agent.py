@@ -15,13 +15,13 @@ from langchain_core.messages import (
     ToolMessage,
 )
 
-from backend.api_errors.gemini_errors import GeminiErrors
+from backend.api_errors.error_mapping import LLMErrors
 from backend.llm.llm_client import LLMClient, MODEL_ENV, get_api_key
 from backend.prompts.code_prompt.code_prompt import CodePrompt
 from backend.state.state import State
 from backend.tools.checklist_tools import ChecklistTool
-from backend.tools.execute_code import CodeExecutionTool
 from backend.tools.create_code_file import CodeTool
+from backend.tools.execute_code import CodeExecutionTool
 from backend.tools.tool_thought import ThoughtTool
 
 
@@ -37,7 +37,7 @@ class CodingAgent:
         self.llm = LLMClient(model, temp, api_key)
         self.check_list_tool = ChecklistTool()
         self.code_prompt = CodePrompt()
-        self.gemini_errors = GeminiErrors()
+        self.llm_errors = LLMErrors()
 
         # Shared workspace directory between file tools and Docker execution
         self.code_tool = CodeTool(workdir=workdir)
@@ -132,15 +132,15 @@ class CodingAgent:
                 messages.append(response)
                 new_messages.append(response)
 
-                #convert the response to a str just to be sure because gemini returns errors in dict format
+                # Convert response content to str in case provider returns content blocks
                 final_text = (
-                                response.content
-                                if isinstance(response.content, str)
-                                else "".join(
-                                    block.get("text", "") if isinstance(block, dict) else str(block)
-                                    for block in response.content
-                                )
-                            )
+                    response.content
+                    if isinstance(response.content, str)
+                    else "".join(
+                        block.get("text", "") if isinstance(block, dict) else str(block)
+                        for block in response.content
+                    )
+                )
 
                 if not response.tool_calls:
                     return {
@@ -157,8 +157,6 @@ class CodingAgent:
                     messages.append(tool_message)
                     new_messages.append(tool_message)
 
-          
-
             return {
                 "code": "",
                 "checklist": checklist,
@@ -171,5 +169,5 @@ class CodingAgent:
                 "code": "",
                 "checklist": checklist,
                 "messages": new_messages,
-                "error": self.gemini_errors.format_gemini_error(e),
+                "error": self.llm_errors.format_error(e),
             }
