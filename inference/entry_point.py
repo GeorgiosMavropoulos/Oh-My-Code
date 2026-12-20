@@ -1,4 +1,5 @@
-"""This is the main entry point of the CLI"""
+"""This is the main entry point of the CLI."""
+
 import asyncio
 import os
 import uuid
@@ -6,12 +7,17 @@ from pathlib import Path
 
 from dotenv import load_dotenv, set_key
 
+from backend.llm.llm_client import API_KEY_ENV, MODEL_ENV, get_api_key
+from backend.tools.checklist_tools import ChecklistTool
 from inference.banner import print_banner
 from workflow.workflow import Workflow
-from backend.tools.checklist_tools import ChecklistTool
-from backend.llm.llm_client import API_KEY_ENV, MODEL_ENV, get_api_key
 
 ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+
+# Workflow option that selects the orchestrator node. The orchestrator's LLM
+# then chooses between its two specialist tools at runtime:
+#   1 -> coding agent, 2 -> testing agent.
+ORCHESTRATOR_AGENT = "5"
 
 
 def is_config_complete() -> bool:
@@ -66,14 +72,29 @@ def prompt_setup() -> bool:
     return True
 
 
-def print_agent_menu() -> None:
-    """Display the available agent options and setup option."""
-    print("\nChoose an agent:")
-    print("1. Code Generator - writes Python code for your task")
-    print("2. Documentation Writer -explains the code")
-    print("3. Test Writer - creates tests for the code")
-    print("4. Full Pipeline - does all of the above")
-    print("5. SETUP API KEYS AND MODEL\n")
+def print_menu() -> str:
+    """Display the main menu and return a validated option ('1', '2', or '3')."""
+    print("\nChoose an option:")
+    print("1. Chat with Oh My Code Agent")
+    print("2. Setup API keys and model")
+    print("3. Exit")
+
+    while True:
+        menu_option = input("Choose an option: ").strip()
+        if menu_option in {"1", "2", "3"}:
+            return menu_option
+        print("Please choose between 1-3")
+
+
+def _prompt_request() -> str:
+    """Ask the user for a non-empty coding/testing request."""
+    while True:
+        request = input(
+            "Describe your coding task (produce code/test code): "
+        ).strip()
+        if request:
+            return request
+        print("Request cannot be empty.")
 
 
 async def main() -> None:
@@ -92,31 +113,27 @@ async def main() -> None:
     config = {"configurable": {"thread_id": thread_id}}
     is_first_turn = True
     while True:
-        task = input(" Enter software task or press /bye to exit: ")
-        if task.lower() == '/bye':
+        menu_option = print_menu()
+        if menu_option == "3":
+            print("Thanks for using Oh My Code")
             break
 
-        print_agent_menu()
-
-        agent_choice = input("Select option (1-5): ").strip()
-        while agent_choice not in {"1", "2", "3", "4", "5"}:
-            agent_choice = input("Please choose between 1-5: ").strip()
-
-        if agent_choice == "5":
+        if menu_option == "2":
             if prompt_setup():
                 print(f"Active model: {os.getenv(MODEL_ENV)}\n")
-            agent_choice = input("Select agent option (1-4): ").strip()
-            while agent_choice not in {"1", "2", "3", "4"}:
-                agent_choice = input("Please choose between 1-4: ").strip()
+            continue
 
-        state = {"task": task}
+        request = _prompt_request()
+
+        state = {"task": request}
         if is_first_turn:
             state["code"] = ""
             state["docs"] = ""
             state["checklist"] = []
+            state["generated_files"] = []
             is_first_turn = False
 
-        graph = workflow.execute_workflow(agent_choice)
+        graph = workflow.execute_workflow(ORCHESTRATOR_AGENT)
         out = {}
         async for update in graph.astream(state, config=config, stream_mode="values"):
             out = update
