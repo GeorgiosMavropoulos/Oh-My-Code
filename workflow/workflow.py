@@ -26,7 +26,8 @@ class Workflow:
         """
         self.checkpoint = InMemorySaver()
         self.workdir = workdir
-        cleanup_old_workspaces("generated", max_age_seconds=3600)
+        #clean working dir
+        cleanup_old_workspaces(self.workdir, max_age_seconds=3600)
 
     def execute_workflow(self, agent_name: str):
         """Build and compile the StateGraph for the selected workflow option.
@@ -44,30 +45,34 @@ class Workflow:
             ValueError: If `agent_name` is not one of `"1"`, `"2"`, `"3"`, `"4"`,`"5`.
         """
         g = StateGraph(State)
-        code_agent = CodingAgent(workdir=self.workdir)
-        doc_agent = DocumentationWriter()  # πέρασε workdir=self.workdir αν το δέχεται
-        test_agent = TestWriter(workdir=self.workdir)
+        
+        
+        
 
         if agent_name == "1":
+            code_agent = CodingAgent(workdir=self.workdir)
             g.add_node("generate_code", code_agent.generate_code)
             g.set_entry_point("generate_code")
 
         elif agent_name == "2":
+            doc_agent = DocumentationWriter()  # still not in use
             g.add_node("write_documentation", doc_agent.write_documentation)
             g.set_entry_point("write_documentation")
 
         elif agent_name == "3":
+            test_agent = TestWriter(workdir=self.workdir)
             g.add_node("write_tests", test_agent.write_tests)
             g.set_entry_point("write_tests")
-
-        elif agent_name == "4":
-            g.add_node("generate_code", code_agent.generate_code)
-            g.add_node("write_documentation", doc_agent.write_documentation)
-            g.add_node("write_tests", test_agent.write_tests)
-            g.set_entry_point("generate_code")
-            g.add_edge("generate_code", "write_documentation")
-            g.add_edge("write_documentation", "write_tests")
-
+            """
+            elif agent_name == "4":
+            
+                g.add_node("generate_code", code_agent.generate_code)
+                g.add_node("write_documentation", doc_agent.write_documentation)
+                g.add_node("write_tests", test_agent.write_tests)
+                g.set_entry_point("generate_code")
+                g.add_edge("generate_code", "write_documentation")
+                g.add_edge("write_documentation", "write_tests")
+            """
         elif agent_name == "5":
             orchestrator = OrchestratorAgent(workdir=self.workdir)
             g.add_node("orchestrate", orchestrator.orchestrate)

@@ -86,7 +86,8 @@ The async CLI entry point manages the user session:
   2. Setup API keys and model
   3. Exit
 - Streams graph updates with `graph.astream(..., stream_mode="values")`, prints errors,
-  and renders the final checklist.
+  and renders the final checklist labelled with the agent that produced it (coding, plus
+  testing when the test writer ran).
 
 ### 2. Workflow orchestration (`workflow/workflow.py`)
 
@@ -108,7 +109,8 @@ calls `cleanup_old_workspaces("generated", max_age_seconds=3600)` on startup. Th
   created files in `generated_files` and formats provider errors via `GeminiErrors`.
 - **`TestWriter`** — async tool-calling loop for authoring tests. Receives
   `generated_files` from state, reads source files, writes tests, optionally runs them in
-  Docker, and can patch confirmed source bugs with `edit_file`.
+  Docker, and can patch confirmed source bugs with `edit_file`. Its progress steps live in
+  its own `test_checklist`, so it never overwrites the coding agent's `checklist`.
 - **`DocumentationWriter`** — invokes the LLM with the generated code and returns concise
   documentation in `docs`.
 - **`OrchestratorAgent`** — referenced by workflow option `5`; note the source module
@@ -122,10 +124,11 @@ calls `cleanup_old_workspaces("generated", max_age_seconds=3600)` on startup. Th
 - `task` — the user request
 - `code` — generated code or final summary
 - `docs` — generated documentation
-- `checklist` — list of `{"step": str, "done": bool}` items
+- `checklist` — list of `{"step": str, "done": bool}` items owned by the coding agent
+- `test_checklist` — list of `{"step": str, "done": bool}` items owned by the test writer
 - `messages` — LangGraph message list with `add_messages`
 - `error` — formatted error message, if any
-- `generated_files` — list of files created by the coding agent (used by the test writer)
+- `generated_files` — list of files created by the agents (used by the test writer)
 
 ### 5. LLM client (`backend/llm/llm_client.py`)
 

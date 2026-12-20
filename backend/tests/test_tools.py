@@ -102,3 +102,28 @@ def test_run_code_truncates_long_output(tmp_path):
     assert lines[0] == "exit code 1"
     assert len(lines[1]) == 4000
     assert lines[1].endswith("B" * 3000)
+
+
+def test_call_agent_tools_delegate_and_expose_names():
+    """Routing tools expose the expected names and forward the task."""
+    import asyncio
+
+    from backend.tools.call_agent_tools import CallAgentTools
+
+    calls = []
+
+    async def coding_delegate(task):
+        calls.append(("coding", task))
+        return f"coding:{task}"
+
+    async def testing_delegate(task):
+        calls.append(("testing", task))
+        return f"testing:{task}"
+
+    tools = CallAgentTools(coding_delegate, testing_delegate).as_tools()
+    by_name = {t.name: t for t in tools}
+
+    assert set(by_name) == {"call_coding_agent", "call_testing_agent"}
+    assert asyncio.run(by_name["call_coding_agent"].ainvoke({"task": "build"})) == "coding:build"
+    assert asyncio.run(by_name["call_testing_agent"].ainvoke({"task": "test"})) == "testing:test"
+    assert calls == [("coding", "build"), ("testing", "test")]

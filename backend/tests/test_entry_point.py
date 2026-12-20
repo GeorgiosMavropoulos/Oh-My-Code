@@ -281,8 +281,36 @@ def test_main_prints_error_and_checklist(monkeypatch, capsys):
 
     out = capsys.readouterr().out
     assert "Error: boom" in out
-    assert "Checklist:" in out
+    assert "Checklist (Coding agent):" in out
     assert ChecklistTool.format_checklist([]) in out
+
+
+def test_main_prints_test_checklist_when_present(monkeypatch, capsys):
+    monkeypatch.setenv("API_KEY", "key")
+    monkeypatch.setenv("MODEL", "deepseek:deepseek-chat")
+
+    class TesterWorkflow(FakeWorkflow):
+        def execute_workflow(self, agent_choice):
+            self.calls.append(agent_choice)
+            return FakeGraph(
+                [
+                    {
+                        "checklist": [{"step": "write code", "done": True}],
+                        "test_checklist": [{"step": "write tests", "done": True}],
+                    }
+                ]
+            )
+
+    monkeypatch.setattr(entry_point, "Workflow", TesterWorkflow)
+    feed_inputs(monkeypatch, ["1", "test it", "3"])
+
+    asyncio.run(entry_point.main())
+
+    out = capsys.readouterr().out
+    assert "Checklist (Coding agent):" in out
+    assert "Checklist (Testing agent):" in out
+    assert "[x] write code" in out
+    assert "[x] write tests" in out
 
 
 def test_main_saves_setup_and_updates_env_for_real_dotenv_files(
