@@ -130,6 +130,7 @@ async def main() -> None:
             state["code"] = ""
             state["docs"] = ""
             state["checklist"] = []
+            state["test_checklist"] = []
             state["generated_files"] = []
             is_first_turn = False
 

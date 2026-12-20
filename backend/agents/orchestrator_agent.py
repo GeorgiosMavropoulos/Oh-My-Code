@@ -1,6 +1,7 @@
+from contextvars import ContextVar
 import inspect
 import os
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
 from langchain_core.messages import (
     AnyMessage,
@@ -20,6 +21,11 @@ from backend.state.state import State
 from backend.tools.call_agent_tools import CallAgentTools
 from backend.tools.tool_thought import ThoughtTool
 
+# Isolate context per async/await
+_CURRENT_CONTEXT: ContextVar[Optional[Dict]] = ContextVar(
+    "_CURRENT_CONTEXT", default=None
+)
+
 
 class OrchestratorAgent:
     """LangGraph agent node that delegates work to specialist agents as tools."""
@@ -34,17 +40,41 @@ class OrchestratorAgent:
         self.coding_agent = CodingAgent(workdir=workdir)
         self.test_agent = TestWriter(workdir=workdir)
 
+        async def delegate_coding(task: str) -> str:
+            return await self._delegate(
+                self.coding_agent.generate_code, task, label="coding"
+            )
+
+        async def delegate_testing(task: str) -> str:
+            return await self._delegate(
+                self.test_agent.write_tests, task, label="testing"
+            )
+
+        self.call_agent_tools = CallAgentTools(
+            coding_delegate=delegate_coding,
+            testing_delegate=delegate_testing,
+        )
+        # Επαναφορά των attributes που ελέγχουν τα tests
+        self.tools = [
+            ThoughtTool.tool_thought,
+            *self.call_agent_tools.as_tools(),
+        ]
+        self.tools_by_name = {t.name: t for t in self.tools}
+        self.llm_with_tools = self.llm.client.bind_tools(self.tools)
+
     @staticmethod
     async def _run_agent(agent_fn: Callable, agent_state: Dict) -> Any:
-        """Call the specialist method directly (supports both async and sync)."""
         if inspect.iscoroutinefunction(agent_fn):
             return await agent_fn(agent_state)
         return agent_fn(agent_state)
 
     async def _delegate(
-        self, context: Dict, agent_fn: Callable, task: str, label: str
+        self, agent_fn: Callable, task: str, label: str
     ) -> str:
-        """Run a specialist agent directly and merge its update into context."""
+        context = _CURRENT_CONTEXT.get()
+        if context is None:
+            return "Error: orchestrator context is not initialized."
+
         if not isinstance(task, str) or not task.strip():
             return "Error: task must be a non-empty string."
 
@@ -98,12 +128,10 @@ class OrchestratorAgent:
         )
 
     async def orchestrate(self, state: State) -> Dict:
-        """Route the user's request to the right specialist agent asynchronously."""
         checklist = [dict(item) for item in state.get("checklist", [])]
         test_checklist = [dict(item) for item in state.get("test_checklist", [])]
         generated_files = list(state.get("generated_files", []))
 
-        # local context per request for multiple requestrs
         context: Dict = {
             "task": state.get("task", ""),
             "code": state.get("code", ""),
@@ -119,39 +147,22 @@ class OrchestratorAgent:
         if not isinstance(task_text, str) or not task_text.strip():
             return {**context, "error": "Error: task cannot be empty."}
 
-        async def delegate_coding(task: str) -> str:
-            return await self._delegate(
-                context, self.coding_agent.generate_code, task, label="coding"
-            )
-
-        async def delegate_testing(task: str) -> str:
-            return await self._delegate(
-                context, self.test_agent.write_tests, task, label="testing"
-            )
-
-        call_agent_tools = CallAgentTools(
-            coding_delegate=delegate_coding,
-            testing_delegate=delegate_testing,
-        )
-        tools = [ThoughtTool.tool_thought, *call_agent_tools.as_tools()]
-        tools_by_name = {t.name: t for t in tools}
-        llm_with_tools = self.llm.client.bind_tools(tools)
-
-        system_text = self.orchestrator_prompt.get_orchestrator_prompt(
-            available_tools=", ".join(tools_by_name.keys())
-        )
-        task_msg = HumanMessage(content=task_text)
-        new_messages: List[AnyMessage] = [task_msg]
-        messages: List[AnyMessage] = [
-            SystemMessage(content=system_text),
-            *state.get("messages", []),
-            task_msg,
-        ]
-
+        token = _CURRENT_CONTEXT.set(context)
         try:
+            system_text = self.orchestrator_prompt.get_orchestrator_prompt(
+                available_tools=", ".join(self.tools_by_name.keys())
+            )
+            task_msg = HumanMessage(content=task_text)
+            new_messages: List[AnyMessage] = [task_msg]
+            messages: List[AnyMessage] = [
+                SystemMessage(content=system_text),
+                *state.get("messages", []),
+                task_msg,
+            ]
+
             for _ in range(10):
                 response = None
-                async for chunk in llm_with_tools.astream(messages):
+                async for chunk in self.llm_with_tools.astream(messages):
                     response = chunk if response is None else response + chunk
                 messages.append(response)
                 new_messages.append(response)
@@ -177,7 +188,7 @@ class OrchestratorAgent:
                     }
 
                 for tool_call in response.tool_calls:
-                    tool_obj = tools_by_name.get(tool_call["name"])
+                    tool_obj = self.tools_by_name.get(tool_call["name"])
                     try:
                         if tool_obj is None:
                             tool_result = f"Error: unknown tool '{tool_call['name']}'"
@@ -206,3 +217,5 @@ class OrchestratorAgent:
                 "messages": new_messages,
                 "error": self.gemini_errors.format_gemini_error(e),
             }
+        finally:
+            _CURRENT_CONTEXT.reset(token)
