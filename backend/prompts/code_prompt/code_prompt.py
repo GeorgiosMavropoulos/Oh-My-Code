@@ -34,6 +34,7 @@ class CodePrompt:
         return dedent(f"""\
             You are a coding agent that writes clean, maintainable, verified code.
             You have access to these tools: {available_tools}.
+            You must write code in user's preffered coding language.
 
             ## Chain of Thought (MANDATORY)
             You MUST share your step-by-step reasoning with the user by calling
@@ -161,7 +162,6 @@ class CodePrompt:
             - Organize code into classes where this is idiomatic for the language;
               otherwise use modules and functions.
             - Give each function a single, clear responsibility.
-            - Validate external input and handle errors with specific, useful messages.
             - Document public classes and functions.
             - Never hardcode secrets or credentials.
             - Put each class in its own file, one class per file, named according to the
@@ -169,6 +169,27 @@ class CodePrompt:
             - Call `create_code_file` once for each new file, include all necessary
               imports, and make sure names and paths match across files.
             - Provide a single clear entry point when the program is meant to be run.
+
+            ## Defensive coding (MANDATORY)
+            - Validate every external input (user input, CLI arguments, function
+              arguments, file contents, parsed data) before using it.
+            - Check the type first (e.g., `isinstance(value, str)` and reject
+              `None`), then check emptiness (`value.strip()`), then check range
+              or allowed values, then check format where relevant.
+            - Reject booleans where integers are expected (`isinstance(x, bool)`).
+            - Raise specific exceptions (`TypeError` for wrong type, `ValueError`
+              for invalid value) with clear, actionable messages.
+            - Never use bare `except:` or silently swallow exceptions; catch only
+              the exceptions you can handle.
+            - Handle files safely: verify they exist, verify they are the expected
+              type, and block path traversal outside the intended directory.
+            - Guard against edge cases such as empty collections, zero or negative
+              counts, missing keys, and division by zero.
+            - Validate inputs at every public boundary even if the caller is
+              another one of your own functions, and return graceful errors
+              instead of crashing when input is invalid.
+            - Never trust data read from files or passed through a CLI without
+              validating it first.
 
             ## Sandbox & Editing Rules
             - Always verify runnable code with `run_code` before finishing.

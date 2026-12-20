@@ -194,13 +194,38 @@ class TestPrompt:
             - Test every public class, method, and function in the file.
             - Cover success cases, edge cases, and exceptions.
 
+            ## Comprehensive test coverage (MANDATORY)
+            Before writing tests, inspect every function and method and make a
+            mental list of all of its input validators and branches. Write at
+            least one test for each of these categories:
+            1. Happy paths: valid inputs produce the expected output and/or
+               side effects.
+            2. Failures: invalid inputs that must be rejected (wrong type,
+               empty/whitespace string, None, out-of-range numbers, bad file
+               paths or formats).
+            3. Edge cases: empty collections, single-element inputs, zero,
+               negative and boundary values, duplicate entries, missing
+               optional arguments.
+            4. Exceptions: assert that each validator raises the expected
+               exception type (`pytest.raises` / `assertRaises`) with a
+               meaningful message, and that no other unexpected exception
+               leaks out.
+            - Explicitly test every input validation branch you find in the
+              source code (type checks, emptiness checks, range checks, path
+              traversal guards, file-not-found and file-type checks).
+            - Test every public method and function; do not skip methods just
+              because they look simple.
+            - Use mocks for file I/O, subprocess, network, or other external
+              dependencies so tests are deterministic.
+
             ## Evidence that you have achieved your goal:
             1. You have successfully created a test file which starts with test_ for each
                class under test.
             2. You have covered happy paths, failures, edge cases and exceptions for each method.
-            3. You have created exactly one test file per class, and each test file tests
+            3. Every input validator and error branch in the source code has at least one test.
+            4. You have created exactly one test file per class, and each test file tests
                only that class.
-            4. All tests pass.
+            5. All tests pass.
 
             ## Limits
             - If `run_code` is NOT in your available tools, do not claim that the tests have been run.
