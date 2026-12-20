@@ -1,12 +1,12 @@
 
 import os
-from backend.llm.llm_client import LLMClient
+from backend.llm.llm_client import LLMClient, MODEL_ENV, get_api_key
 from backend.state.state import State
 from typing import Dict
 class DocumentationWriter:
     def __init__(self):
-      model = os.getenv('MODEL')
-      api_key = os.getenv('GEMINI_API_KEY')
+      model = os.getenv(MODEL_ENV)
+      api_key = get_api_key()
       temp = 0.5
       self.llm = LLMClient(model,temp,api_key)
 

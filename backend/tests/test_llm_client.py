@@ -35,3 +35,16 @@ def test_validate_init_args_apikey():
     # Empty api_key string
     with pytest.raises(ValueError, match="api_key cannot contain whitespaces"):
         LLMClient._validate_init_args("gemini-pro", 0.5, "   ")
+
+def test_validate_init_args_model_provider_format():
+    with pytest.raises(ValueError, match="provider:model"):
+        LLMClient._validate_init_args("deepseek:", 0.5, "key")
+    with pytest.raises(ValueError, match="provider:model"):
+        LLMClient._validate_init_args(":deepseek-chat", 0.5, "key")
+    with pytest.raises(ValueError, match="Model cannot contain whitespaces"):
+        LLMClient._validate_init_args("deepseek:deepseek chat", 0.5, "key")
+
+def test_split_provider():
+    assert LLMClient._split_provider("deepseek:deepseek-chat") == ("deepseek-chat", "deepseek")
+    assert LLMClient._split_provider("gemini-2.5-flash") == ("gemini-2.5-flash", "google_genai")
+    assert LLMClient._split_provider("gpt-4o") == ("gpt-4o", None)
