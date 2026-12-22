@@ -10,5 +10,6 @@ class State(TypedDict):
     checklist: list[dict]
     test_checklist: list[dict]
     generated_files: list[str]
+    search_results: str
     messages: Annotated[list[AnyMessage], add_messages]
     error: str

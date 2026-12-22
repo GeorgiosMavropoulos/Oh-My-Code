@@ -11,6 +11,7 @@ from langgraph.graph import StateGraph
 from backend.agents.coding_agent import CodingAgent
 from backend.agents.documentation_write import DocumentationWriter
 from backend.agents.orchestrator_agent import OrchestratorAgent
+from backend.agents.search_agent import SearchAgent
 from backend.agents.test_writer import TestWriter
 from backend.state.state import State
 
@@ -35,14 +36,15 @@ class Workflow:
         Args:
             agent_name: Menu selection (`"1"` for code, `"2"` for docs,
                 `"3"` for tests, `"4"` for full pipeline, `"5"` for the
-                orchestrator that routes to the coding or testing agent).
+                orchestrator that routes to the specialist agents, `"6"` for
+                the web search agent).
 
         Returns:
             A compiled LangGraph runnable configured with `self.checkpoint`
             and usable with asynchronous streaming APIs such as `astream`.
 
         Raises:
-            ValueError: If `agent_name` is not one of `"1"`, `"2"`, `"3"`, `"4"`,`"5`.
+            ValueError: If `agent_name` is not one of `"1"`, `"2"`, `"3"`, `"4"`, `"5"` or `"6"`.
         """
         g = StateGraph(State)
         
@@ -63,6 +65,8 @@ class Workflow:
             test_agent = TestWriter(workdir=self.workdir)
             g.add_node("write_tests", test_agent.write_tests)
             g.set_entry_point("write_tests")
+
+            #full-pipeline ->code->test_documentation-writing
             """
             elif agent_name == "4":
             
@@ -78,9 +82,14 @@ class Workflow:
             g.add_node("orchestrate", orchestrator.orchestrate)
             g.set_entry_point("orchestrate")
 
+        elif agent_name == "6":
+            search_agent = SearchAgent()
+            g.add_node("search_web", search_agent.search_web)
+            g.set_entry_point("search_web")
+
         else:
             raise ValueError(
-                f"Invalid agent_name '{agent_name}'. Expected '1', '2', '3','4' or '5'."
+                f"Invalid agent_name '{agent_name}'. Expected '1', '2', '3','4', '5' or '6'."
             )
 
         return g.compile(checkpointer=self.checkpoint)
