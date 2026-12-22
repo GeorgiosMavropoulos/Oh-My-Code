@@ -34,22 +34,19 @@ class Workflow:
         """Build and compile the StateGraph for the selected workflow option.
 
         Args:
-            agent_name: Menu selection (`"1"` for code, `"2"` for docs,
-                `"3"` for tests, `"4"` for full pipeline, `"5"` for the
-                orchestrator that routes to the specialist agents, `"6"` for
-                the web search agent).
+            agent_name: Menu selection (`"1"` for the coding agent, `"2"` for
+                the tester, `"3"` for the web search agent, `"4"` for the
+                documentation writer, `"5"` for the orchestrator that routes
+                to the specialist agents).
 
         Returns:
             A compiled LangGraph runnable configured with `self.checkpoint`
             and usable with asynchronous streaming APIs such as `astream`.
 
         Raises:
-            ValueError: If `agent_name` is not one of `"1"`, `"2"`, `"3"`, `"4"`, `"5"` or `"6"`.
+            ValueError: If `agent_name` is not one of `"1"`, `"2"`, `"3"`, `"4"` or `"5"`.
         """
         g = StateGraph(State)
-        
-        
-        
 
         if agent_name == "1":
             code_agent = CodingAgent(workdir=self.workdir)
@@ -57,39 +54,28 @@ class Workflow:
             g.set_entry_point("generate_code")
 
         elif agent_name == "2":
-            doc_agent = DocumentationWriter()  # still not in use
-            g.add_node("write_documentation", doc_agent.write_documentation)
-            g.set_entry_point("write_documentation")
-
-        elif agent_name == "3":
             test_agent = TestWriter(workdir=self.workdir)
             g.add_node("write_tests", test_agent.write_tests)
             g.set_entry_point("write_tests")
 
-            #full-pipeline ->code->test_documentation-writing
-            """
-            elif agent_name == "4":
-            
-                g.add_node("generate_code", code_agent.generate_code)
-                g.add_node("write_documentation", doc_agent.write_documentation)
-                g.add_node("write_tests", test_agent.write_tests)
-                g.set_entry_point("generate_code")
-                g.add_edge("generate_code", "write_documentation")
-                g.add_edge("write_documentation", "write_tests")
-            """
+        elif agent_name == "3":
+            search_agent = SearchAgent()
+            g.add_node("search_web", search_agent.search_web)
+            g.set_entry_point("search_web")
+
+        elif agent_name == "4":
+            doc_agent = DocumentationWriter()
+            g.add_node("write_documentation", doc_agent.write_documentation)
+            g.set_entry_point("write_documentation")
+
         elif agent_name == "5":
             orchestrator = OrchestratorAgent(workdir=self.workdir)
             g.add_node("orchestrate", orchestrator.orchestrate)
             g.set_entry_point("orchestrate")
 
-        elif agent_name == "6":
-            search_agent = SearchAgent()
-            g.add_node("search_web", search_agent.search_web)
-            g.set_entry_point("search_web")
-
         else:
             raise ValueError(
-                f"Invalid agent_name '{agent_name}'. Expected '1', '2', '3','4', '5' or '6'."
+                f"Invalid agent_name '{agent_name}'. Expected '1', '2', '3', '4' or '5'."
             )
 
         return g.compile(checkpointer=self.checkpoint)

@@ -47,16 +47,16 @@ execution, checklists, and chain-of-thought visibility in the terminal.
 
 ## ✨ What it does
 
-- **Orchestrator agent** — routes each chat request to the coding agent or the testing
-  agent via tool calls, carries the shared workspace state between them, and can answer
-  simple non-coding questions directly without calling any specialist.
+- **Orchestrator agent** — routes each chat request to the coding, testing, web search,
+  or documentation agent via tool calls, carries the shared workspace state between them,
+  and can answer simple non-coding questions directly without calling any specialist.
 - **Coding agent** — writes code in the language you request (or Python by default),
   inspects the workspace, creates/edits files, runs the code in Docker, and iteratively
   fixes errors.
 - **Test writer agent** — reads generated source files, writes unit tests, runs them in the
   sandbox, reports covered test cases, and can apply targeted fixes to genuine source bugs.
 - **Documentation writer agent** — reads generated code and writes concise documentation
-  (available as workflow option `2`, not currently wired into the CLI).
+  (available as workflow option `4`).
 - **Interactive CLI** (`inference/entry_point.py`) — starts with the ASCII banner, guides
   first-run API key/model setup, keeps a continuous chat loop per session, prints the
   orchestrator's final answer, and renders checklists.
@@ -75,7 +75,7 @@ execution, checklists, and chain-of-thought visibility in the terminal.
   thread ID, with `messages` carried through the graph state across turns.
 - **Web search module** (`backend/tools/web_search.py`) — DuckDuckGo HTML search,
   concurrent `httpx` page fetching, and `trafilatura` text extraction, packaged as a
-  LangChain tool. Not yet wired into an agent (see Current status).
+  LangChain tool and exposed through the web search agent.
 - **Document ingestion & retrieval modules** — PDF/DOCX/TXT/MD loaders, recursive text
   splitting, Gemini embeddings, and ChromaDB storage/search are available under
   `backend/ingestion/` and `backend/retrieval/` (not yet wired into the CLI workflow).
@@ -110,14 +110,12 @@ The async CLI entry point manages the user session:
 calls `cleanup_old_workspaces("generated", max_age_seconds=3600)` on startup. The
 `execute_workflow(agent_name)` options are:
 
-- **Option 1** — Code Generator (`generate_code`)
-- **Option 2** — Documentation Writer (`write_documentation`; still not used by the CLI)
-- **Option 3** — Test Writer (`write_tests`)
-- **Option 4** — Full pipeline (`generate_code → write_documentation → write_tests`);
-  this branch is commented out in the source, so passing `"4"` currently raises
-  `ValueError`
-- **Option 5** — Orchestrator node (`orchestrate`), which routes requests to the coding or
-  testing agent at runtime. The CLI currently selects this option for chat.
+- **Option 1** — Coding agent (`generate_code`)
+- **Option 2** — Tester / Test Writer (`write_tests`)
+- **Option 3** — Web Search agent (`search_web`)
+- **Option 4** — Documentation Writer (`write_documentation`)
+- **Option 5** — Orchestrator node (`orchestrate`), which routes requests to the specialist
+  agents at runtime. The CLI currently selects this option for chat.
 
 ### 3. Agents (`backend/agents/`)
 
@@ -130,9 +128,10 @@ calls `cleanup_old_workspaces("generated", max_age_seconds=3600)` on startup. Th
   its own `test_checklist`, so it never overwrites the coding agent's `checklist`.
 - **`DocumentationWriter`** — invokes the LLM with the generated code and returns concise
   documentation in `docs`.
-- **`OrchestratorAgent`** — LangGraph node for option `5`. It holds a `CodingAgent` and a
-  `TestWriter`, exposes them as the routing tools `call_coding_agent` and
-  `call_testing_agent` (via `CallAgentTools`), plus `tool_thought`. It streams responses
+- **`OrchestratorAgent`** — LangGraph node for option `5`. It holds a `CodingAgent`, a
+  `TestWriter`, a `SearchAgent`, and a `DocumentationWriter`, exposing them as the routing
+  tools `call_coding_agent`, `call_testing_agent`, `call_web_search_agent`, and
+  `call_documentation_agent` (via `CallAgentTools`), plus `tool_thought`. It streams responses
   for up to 10 iterations, executes tool calls, extracts the specialist result summary,
   copies `checklist`, `test_checklist`, `generated_files`, `code`, and `docs` back into the
   graph state, and returns the final plain-text answer. It answers simple non-coding
@@ -182,11 +181,11 @@ calls `cleanup_old_workspaces("generated", max_age_seconds=3600)` on startup. Th
 
 ### 7. Prompts (`backend/prompts/`)
 
-- `orchestrator_prompt/orchestrator_prompt.py` — instructs the orchestrator to delegate
-  coding requests to tool 1 (`call_coding_agent`) and testing requests to tool 2
-  (`call_testing_agent`), answer simple questions directly without tools, keep a short
-  `tool_thought` before each routing call, and stop after summarizing the specialist
-  result.
+- `orchestrator_prompt/orchestrator_prompt.py` — instructs the orchestrator to route
+  requests to tool 1 (`call_coding_agent`), tool 2 (`call_testing_agent`), tool 3
+  (`call_web_search_agent`), or tool 4 (`call_documentation_agent`), answer simple
+  questions directly without tools, keep a short `tool_thought` before each routing call,
+  and stop after summarizing the specialist result.
 - `code_prompt/code_prompt.py` — instructs the coding agent to call `tool_thought` before
   every action, inspect the workspace with `run_ls`/`read_file`, plan with `add_step`, put
   each class in its own file, create files with `create_code_file`, verify with `run_code`,
@@ -242,6 +241,8 @@ characters. Go, Rust, and Java runs also get `HOME=/tmp` and `GOCACHE=/tmp/go-ca
 |---|---|
 | `call_coding_agent(task)` | Delegate a code creation/edit/fix task to the coding agent |
 | `call_testing_agent(task)` | Delegate a test-writing task to the testing agent |
+| `call_web_search_agent(task)` | Delegate a web search/research task to the web search agent |
+| `call_documentation_agent(task)` | Delegate a documentation task to the documentation writer |
 
 The delegation callbacks live in `OrchestratorAgent`; `CallAgentTools` only wraps them as
 LangChain `StructuredTool` instances.
@@ -253,8 +254,9 @@ concurrently with `httpx`, and strips boilerplate with `trafilatura`. It validat
 constructor options (`default_max_results` 1–20, `default_max_chars` >= 100, positive
 `timeout`) and search inputs (non-empty query up to 500 chars). The LangChain tool is
 exposed as `custom_web_search(query)` and returns top results with titles, URLs, and
-cleaned text (falling back to the search snippet when a page cannot be scraped). This
-module is not yet bound to any agent.
+cleaned text (falling back to the search snippet when a page cannot be scraped). It is
+used by `SearchAgent` (workflow option `3`) and exposed to the orchestrator through
+`call_web_search_agent`.
 
 ### Coordination tools
 
@@ -297,7 +299,8 @@ DevBuddy/
 │   ├── agents/
 │   │   ├── coding_agent.py          # code generation with tool calling
 │   │   ├── documentation_write.py   # documentation writing agent
-│   │   ├── orchestrator_agent.py    # routing orchestrator (coding/testing delegation)
+│   │   ├── orchestrator_agent.py    # routing orchestrator (coding/testing/web search/documentation delegation)
+│   │   ├── search_agent.py          # web search agent
 │   │   └── test_writer.py           # unit test writing agent
 │   ├── api_errors/
 │   │   └── error_mapping.py         # provider-agnostic error map & formatting (LLMErrors)
@@ -438,11 +441,13 @@ The test suite lives in `backend/tests/` and covers:
 | `test_llm_providers.py` | `provider:model` forwarding, provider switching, and missing-package errors |
 | `test_loaders.py` | File validation and PDF/DOCX/text/markdown loading |
 | `test_prompts.py` | Coding, testing, and orchestrator system prompts |
+| `test_search_agent.py` | Web search agent loop, tool calls, errors, and state handling |
 | `test_splitter.py` | Chunk validation and recursive splitting |
 | `test_state.py` | Shared LangGraph state structure |
 | `test_tool_thought.py` | Chain-of-thought terminal output tool |
 | `test_tools.py` | File safety, path traversal, Docker flags, language runtimes, and `CallAgentTools` |
 | `test_vector.py` | ChromaDB initialization and validation, chunk IDs, store/retrieve |
+| `test_web_search_tool.py` | Web search validation, HTML result parsing, scraping, and result formatting |
 
 Run them with:
 
@@ -454,23 +459,21 @@ Verified run:
 
 ```bash
 pytest -q
-# 128 passed
+# 190 passed
 ```
 
 ---
 
 ## ⚠️ Current status
 
-- **Full-pipeline option disabled:** the option `4` branch in `workflow/workflow.py`
-  (`generate_code → write_documentation → write_tests`) is commented out, so only options
-  `1`, `2`, `3`, and `5` compile; passing `"4"` raises `ValueError`. The CLI currently uses
-  option `5` (orchestrator).
-- **Web search not wired:** `backend/tools/web_search.py` (`WebSearchTool`) is a new,
-  untracked module with no agent call site and no unit tests yet.
+- **Workflow options:** `1` = coding agent, `2` = tester, `3` = web search agent,
+  `4` = documentation writer, and `5` = orchestrator. The CLI currently uses option `5`
+  (orchestrator), which routes to any of the four specialist agents.
+- **Full pipeline disabled:** the old chained `generate_code → write_documentation →
+  write_tests` branch is no longer wired into `workflow/workflow.py`; use the orchestrator
+  (option `5`) to chain agents.
 - **RAG not wired in:** ingestion and retrieval modules exist and pass unit tests, but no
   agent or workflow node currently calls them.
-- **Documentation agent not in CLI:** `DocumentationWriter` is reachable only through
-  workflow option `2` and has no CLI entry.
 - **Cleanup bug:** `backend/clean_old_files/clean_old_files_ttl.py` uses `os.path.exists`
   without importing `os`, so a directory it tries to delete raises `NameError`.
 - **Stale requirements file:** `requirements.txt` predates the new web-search dependencies

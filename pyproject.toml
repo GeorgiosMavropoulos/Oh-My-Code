@@ -40,6 +40,7 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+testpaths = ["backend/tests"]
 addopts = "--ignore=backend/agents/test_writer.py"
 
 [dependency-groups]

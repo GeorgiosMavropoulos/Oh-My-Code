@@ -27,6 +27,8 @@ def test_orchestrator_prompt_routing_rules():
     prompt = OrchestratorPrompt().get_orchestrator_prompt()
     assert "1 -> call_coding_agent" in prompt
     assert "2 -> call_testing_agent" in prompt
+    assert "3 -> call_web_search_agent" in prompt
+    assert "4 -> call_documentation_agent" in prompt
     assert "tool_thought" in prompt
     assert "specifically" in prompt
 

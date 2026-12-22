@@ -277,6 +277,8 @@ def test_orchestrator_routes_and_passes_context(
         "tool_thought",
         "call_coding_agent",
         "call_testing_agent",
+        "call_web_search_agent",
+        "call_documentation_agent",
     }
     assert received["coding"]["task"] == "Build a calculator"
     assert received["testing"]["task"] == "Write tests for it"

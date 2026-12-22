@@ -11,6 +11,7 @@ from langchain_core.messages import (
 )
 
 from backend.agents.coding_agent import CodingAgent
+from backend.agents.documentation_write import DocumentationWriter
 from backend.agents.search_agent import SearchAgent
 from backend.agents.test_writer import TestWriter
 from backend.api_errors.error_mapping import LLMErrors
@@ -41,6 +42,7 @@ class OrchestratorAgent:
         self.coding_agent = CodingAgent(workdir=workdir)
         self.test_agent = TestWriter(workdir=workdir)
         self.search_agent = SearchAgent()
+        self.documentation_agent = DocumentationWriter()
 
         async def delegate_coding(task: str) -> str:
             return await self._delegate(
@@ -57,10 +59,18 @@ class OrchestratorAgent:
                 self.search_agent.search_web, task, label="web_search"
             )
 
+        async def delegate_documentation(task: str) -> str:
+            return await self._delegate(
+                self.documentation_agent.write_documentation,
+                task,
+                label="documentation",
+            )
+
         self.call_agent_tools = CallAgentTools(
             coding_delegate=delegate_coding,
             testing_delegate=delegate_testing,
             web_search_delegate=delegate_web_search,
+            documentation_delegate=delegate_documentation,
         )
         self.tools = [
             ThoughtTool.tool_thought,
@@ -129,6 +139,7 @@ class OrchestratorAgent:
         context["error"] = ""
         summary = (
             update.get("code")
+            or update.get("docs")
             or update.get("search_results")
             or f"The {label} agent completed the task."
         )

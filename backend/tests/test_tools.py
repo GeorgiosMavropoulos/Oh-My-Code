@@ -127,3 +127,50 @@ def test_call_agent_tools_delegate_and_expose_names():
     assert asyncio.run(by_name["call_coding_agent"].ainvoke({"task": "build"})) == "coding:build"
     assert asyncio.run(by_name["call_testing_agent"].ainvoke({"task": "test"})) == "testing:test"
     assert calls == [("coding", "build"), ("testing", "test")]
+
+
+def test_call_agent_tools_optional_web_search_and_documentation_delegates():
+    """Optional web search and documentation delegates are exposed and forwarded."""
+    import asyncio
+
+    from backend.tools.call_agent_tools import CallAgentTools
+
+    calls = []
+
+    async def coding_delegate(task):
+        return f"coding:{task}"
+
+    async def testing_delegate(task):
+        return f"testing:{task}"
+
+    async def web_search_delegate(task):
+        calls.append(("web_search", task))
+        return f"web_search:{task}"
+
+    async def documentation_delegate(task):
+        calls.append(("documentation", task))
+        return f"documentation:{task}"
+
+    tools = CallAgentTools(
+        coding_delegate,
+        testing_delegate,
+        web_search_delegate=web_search_delegate,
+        documentation_delegate=documentation_delegate,
+    ).as_tools()
+    by_name = {t.name: t for t in tools}
+
+    assert set(by_name) == {
+        "call_coding_agent",
+        "call_testing_agent",
+        "call_web_search_agent",
+        "call_documentation_agent",
+    }
+    assert (
+        asyncio.run(by_name["call_web_search_agent"].ainvoke({"task": "python"}))
+        == "web_search:python"
+    )
+    assert (
+        asyncio.run(by_name["call_documentation_agent"].ainvoke({"task": "docs"}))
+        == "documentation:docs"
+    )
+    assert calls == [("web_search", "python"), ("documentation", "docs")]
