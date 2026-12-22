@@ -31,7 +31,7 @@
 
 ### Your AI-powered multi-agent companion for code generation, documentation, testing, and retrieval.
 
-Oh-My-Code  takes a software task in plain language, for example
+Oh-My-Code takes a software task in plain language, for example
 *"write a Pacman game trained with Q-learning"*, and turns it into working code. The model
 does not just print code: it calls tools that create and edit files on disk, runs the result
 inside a hardened Docker sandbox, and fixes errors using the execution output. Separate
@@ -40,31 +40,42 @@ agents can then document the code and write unit tests for it.
 The app is **model-agnostic**: it uses LangChain's `init_chat_model` with a
 `provider:model` specification, so you can run it with Google Gemini, DeepSeek, or any
 other LangChain provider package you install. It combines LangGraph orchestration,
-streaming agent loops, conversational memory, sandboxed execution, checklists, and
-chain-of-thought visibility in the terminal.
+streaming agent loops, a tool-routing orchestrator, conversational memory, sandboxed
+execution, checklists, and chain-of-thought visibility in the terminal.
 
 ---
 
 ## ✨ What it does
 
-- **Coding agent** — writes code in the language you request (or Python by default), inspects
-  the workspace, creates/edits files, runs the code in Docker, and iteratively fixes errors.
+- **Orchestrator agent** — routes each chat request to the coding agent or the testing
+  agent via tool calls, carries the shared workspace state between them, and can answer
+  simple non-coding questions directly without calling any specialist.
+- **Coding agent** — writes code in the language you request (or Python by default),
+  inspects the workspace, creates/edits files, runs the code in Docker, and iteratively
+  fixes errors.
 - **Test writer agent** — reads generated source files, writes unit tests, runs them in the
   sandbox, reports covered test cases, and can apply targeted fixes to genuine source bugs.
-- **Documentation writer agent** — reads generated code and writes concise documentation.
-- **Full pipeline** — runs code generation → documentation → tests in sequence.
+- **Documentation writer agent** — reads generated code and writes concise documentation
+  (available as workflow option `2`, not currently wired into the CLI).
 - **Interactive CLI** (`inference/entry_point.py`) — starts with the ASCII banner, guides
-  first-run API key/model setup, keeps a conversation thread, and prints checklists.
+  first-run API key/model setup, keeps a continuous chat loop per session, prints the
+  orchestrator's final answer, and renders checklists.
 - **Model-agnostic LLM client** (`backend/llm/llm_client.py`) — validates inputs and
   initializes any installed LangChain provider from `provider:model`.
+- **Provider-agnostic error mapping** (`backend/api_errors/error_mapping.py`) — turns
+  provider API/transport exceptions into a standard `[code STATUS] retryable=... cause=...
+  action=...` message across Gemini, DeepSeek, OpenAI, Anthropic, and others.
 - **Tool-using agents** — file creation/reading/editing, directory listing, checklist
-  tracking, chain-of-thought printing, and Docker execution.
+  tracking, chain-of-thought printing, agent delegation, and Docker execution.
 - **Hardened code execution** — network-isolated, read-only, resource-limited Docker
   containers for Python, JavaScript, TypeScript, shell, Go, Rust, and Java.
 - **Workspace safety** — all file operations are confined to `generated/`, path traversal
-  is blocked, and stale workspace directories are cleaned up automatically (Going to update for other users to run inside their own files).
+  is blocked, and stale workspace directories are cleaned up automatically.
 - **Conversational memory** — LangGraph `InMemorySaver` checkpoints keyed by a per-session
-  thread ID, with `messages` carried through the graph state.
+  thread ID, with `messages` carried through the graph state across turns.
+- **Web search module** (`backend/tools/web_search.py`) — DuckDuckGo HTML search,
+  concurrent `httpx` page fetching, and `trafilatura` text extraction, packaged as a
+  LangChain tool. Not yet wired into an agent (see Current status).
 - **Document ingestion & retrieval modules** — PDF/DOCX/TXT/MD loaders, recursive text
   splitting, Gemini embeddings, and ChromaDB storage/search are available under
   `backend/ingestion/` and `backend/retrieval/` (not yet wired into the CLI workflow).
@@ -80,14 +91,18 @@ The async CLI entry point manages the user session:
 - Prints the ASCII banner (`inference/banner.py`).
 - Loads `.env` and checks that both an API key and `MODEL` are configured. If not, it runs
   the setup flow and persists values to `.env`.
-- Generates a UUID `thread_id` used as the LangGraph checkpointer config.
 - Shows a three-option menu:
   1. Chat with Oh My Code Agent
   2. Setup API keys and model
   3. Exit
-- Streams graph updates with `graph.astream(..., stream_mode="values")`, prints errors,
-  and renders the final checklist labelled with the agent that produced it (coding, plus
-  testing when the test writer ran).
+- For chat, generates a UUID `thread_id` per chat session, initializes the graph state on
+  the first turn, and streams graph updates with `graph.astream(..., stream_mode="values")`.
+- Prints the formatted error if one was returned, then prints the orchestrator's final
+  message under `Oh My Code:`.
+- Renders the coding checklist and testing checklist separately, labelled by the agent
+  that produced them.
+- Keeps asking for follow-up requests until the user types `back` to return to the menu
+  (`exit`, `quit`, `back`, `/back` are accepted exit-chat commands).
 
 ### 2. Workflow orchestration (`workflow/workflow.py`)
 
@@ -96,26 +111,33 @@ calls `cleanup_old_workspaces("generated", max_age_seconds=3600)` on startup. Th
 `execute_workflow(agent_name)` options are:
 
 - **Option 1** — Code Generator (`generate_code`)
-- **Option 2** — Documentation Writer (`write_documentation`)
+- **Option 2** — Documentation Writer (`write_documentation`; still not used by the CLI)
 - **Option 3** — Test Writer (`write_tests`)
-- **Option 4** — Full pipeline (`generate_code → write_documentation → write_tests`)
-- **Option 5** — Orchestrator node (`orchestrate`), intended to route requests to the
-  coding or testing agent at runtime. The CLI currently selects this option for chat.
+- **Option 4** — Full pipeline (`generate_code → write_documentation → write_tests`);
+  this branch is commented out in the source, so passing `"4"` currently raises
+  `ValueError`
+- **Option 5** — Orchestrator node (`orchestrate`), which routes requests to the coding or
+  testing agent at runtime. The CLI currently selects this option for chat.
 
 ### 3. Agents (`backend/agents/`)
 
 - **`CodingAgent`** — async tool-calling loop (up to 20 iterations) using streaming LLM
   responses. Binds file tools, `run_code`, checklist tools, and `tool_thought`. Tracks
-  created files in `generated_files` and formats provider errors via `GeminiErrors`.
+  created files in `generated_files` and formats errors via `LLMErrors`.
 - **`TestWriter`** — async tool-calling loop for authoring tests. Receives
   `generated_files` from state, reads source files, writes tests, optionally runs them in
   Docker, and can patch confirmed source bugs with `edit_file`. Its progress steps live in
   its own `test_checklist`, so it never overwrites the coding agent's `checklist`.
 - **`DocumentationWriter`** — invokes the LLM with the generated code and returns concise
   documentation in `docs`.
-- **`OrchestratorAgent`** — referenced by workflow option `5`; note the source module
-  `backend/agents/orchestrator_agent.py` is not present in this checkout (see
-  Current status below).
+- **`OrchestratorAgent`** — LangGraph node for option `5`. It holds a `CodingAgent` and a
+  `TestWriter`, exposes them as the routing tools `call_coding_agent` and
+  `call_testing_agent` (via `CallAgentTools`), plus `tool_thought`. It streams responses
+  for up to 10 iterations, executes tool calls, extracts the specialist result summary,
+  copies `checklist`, `test_checklist`, `generated_files`, `code`, and `docs` back into the
+  graph state, and returns the final plain-text answer. It answers simple non-coding
+  questions directly without tool calls. Delegated state is tracked per async task via a
+  `ContextVar`.
 
 ### 4. Graph state (`backend/state/state.py`)
 
@@ -126,9 +148,9 @@ calls `cleanup_old_workspaces("generated", max_age_seconds=3600)` on startup. Th
 - `docs` — generated documentation
 - `checklist` — list of `{"step": str, "done": bool}` items owned by the coding agent
 - `test_checklist` — list of `{"step": str, "done": bool}` items owned by the test writer
+- `generated_files` — list of files created by the agents (used by the test writer)
 - `messages` — LangGraph message list with `add_messages`
 - `error` — formatted error message, if any
-- `generated_files` — list of files created by the agents (used by the test writer)
 
 ### 5. LLM client (`backend/llm/llm_client.py`)
 
@@ -144,8 +166,27 @@ calls `cleanup_old_workspaces("generated", max_age_seconds=3600)` on startup. Th
   `ImportError` when the matching LangChain provider package is missing.
 - Agents instantiate it with `temperature=0.5`.
 
-### 6. Prompts (`backend/prompts/`)
+### 6. Error mapping (`backend/api_errors/error_mapping.py`)
 
+`LLMErrors.format_error(exc)` resolves exceptions against `LLM_ERROR_MAP` and
+`STATUS_ALIASES`:
+
+- Handles `TimeoutError`/timeout-named and `ConnectionError` exceptions directly.
+- Extracts an HTTP status code from `exc.code`, `exc.status_code`, `exc.response`, or a
+  4xx/5xx number in the message.
+- Normalizes provider-specific status strings (e.g. `invalid_api_key`,
+  `resource_exhausted`, `overloaded_error`) into canonical statuses such as
+  `UNAUTHORIZED`, `RATE_LIMIT`, `OVERLOADED`.
+- Returns a readable string with the status, `retryable` flag, cause, and action, or
+  `[UNEXPECTED_ERROR]` for unmapped exceptions.
+
+### 7. Prompts (`backend/prompts/`)
+
+- `orchestrator_prompt/orchestrator_prompt.py` — instructs the orchestrator to delegate
+  coding requests to tool 1 (`call_coding_agent`) and testing requests to tool 2
+  (`call_testing_agent`), answer simple questions directly without tools, keep a short
+  `tool_thought` before each routing call, and stop after summarizing the specialist
+  result.
 - `code_prompt/code_prompt.py` — instructs the coding agent to call `tool_thought` before
   every action, inspect the workspace with `run_ls`/`read_file`, plan with `add_step`, put
   each class in its own file, create files with `create_code_file`, verify with `run_code`,
@@ -154,7 +195,8 @@ calls `cleanup_old_workspaces("generated", max_age_seconds=3600)` on startup. Th
   create one test file per class, run tests in the sandbox, diagnose failures, fix tests
   (or confirmed source bugs) with `edit_file`, and report coverage with
   `display_covered_testing`.
-- Both prompts enforce live chain-of-thought output and a 20-tool-call limit.
+- Coding and testing prompts enforce live `tool_thought` output and a 20-tool-call limit;
+  the orchestrator prompt asks for at most 10 tool calls.
 
 ---
 
@@ -192,7 +234,27 @@ Sandbox hardening: `--rm`, `--init`, `--network none`, `--memory 512m`, `--cpus 
 `--pids-limit 128`, `--read-only`, writable `tmpfs` at `/tmp` (128 MB),
 `--cap-drop ALL`, `--security-opt no-new-privileges`, and unprivileged user `65534:65534`.
 The workspace is mounted read-only at `/app`; output is truncated to the last 4,000
-characters.
+characters. Go, Rust, and Java runs also get `HOME=/tmp` and `GOCACHE=/tmp/go-cache`.
+
+### Orchestrator routing tools — `CallAgentTools` (`backend/tools/call_agent_tools.py`)
+
+| Tool | Purpose |
+|---|---|
+| `call_coding_agent(task)` | Delegate a code creation/edit/fix task to the coding agent |
+| `call_testing_agent(task)` | Delegate a test-writing task to the testing agent |
+
+The delegation callbacks live in `OrchestratorAgent`; `CallAgentTools` only wraps them as
+LangChain `StructuredTool` instances.
+
+### Web search — `WebSearchTool` (`backend/tools/web_search.py`)
+
+`WebSearchTool` queries DuckDuckGo's HTML endpoint, extracts result URLs, downloads pages
+concurrently with `httpx`, and strips boilerplate with `trafilatura`. It validates
+constructor options (`default_max_results` 1–20, `default_max_chars` >= 100, positive
+`timeout`) and search inputs (non-empty query up to 500 chars). The LangChain tool is
+exposed as `custom_web_search(query)` and returns top results with titles, URLs, and
+cleaned text (falling back to the search snippet when a page cannot be scraped). This
+module is not yet bound to any agent.
 
 ### Coordination tools
 
@@ -235,9 +297,10 @@ DevBuddy/
 │   ├── agents/
 │   │   ├── coding_agent.py          # code generation with tool calling
 │   │   ├── documentation_write.py   # documentation writing agent
+│   │   ├── orchestrator_agent.py    # routing orchestrator (coding/testing delegation)
 │   │   └── test_writer.py           # unit test writing agent
 │   ├── api_errors/
-│   │   └── gemini_errors.py         # provider error map & readable formatting
+│   │   └── error_mapping.py         # provider-agnostic error map & formatting (LLMErrors)
 │   ├── clean_old_files/
 │   │   └── clean_old_files_ttl.py   # stale workspace cleanup
 │   ├── ingestion/                   # loaders, text splitter, embeddings
@@ -245,18 +308,20 @@ DevBuddy/
 │   │   └── llm_client.py            # provider-agnostic LangChain LLM client
 │   ├── prompts/
 │   │   ├── code_prompt/             # coding agent system prompt
+│   │   ├── orchestrator_prompt/     # orchestrator routing system prompt
 │   │   └── test_code_prompt/        # test writer system prompt
 │   ├── retrieval/
 │   │   └── vector_store.py          # ChromaDB vector storage and search
 │   ├── state/
 │   │   └── state.py                 # shared LangGraph state TypedDict
-│   ├── tests/    
-                                        # pytest suite (13 test modules)
+│   ├── tests/                       # pytest suite (13 test modules)
 │   └── tools/
+│       ├── call_agent_tools.py      # orchestrator delegation tools
 │       ├── checklist_tools.py       # checklist tools
 │       ├── create_code_file.py      # file tools (CodeTool)
 │       ├── execute_code.py          # Docker sandbox execution tool
-│       └── tool_thought.py          # chain-of-thought terminal output tool
+│       ├── tool_thought.py          # chain-of-thought terminal output tool
+│       └── web_search.py            # DuckDuckGo + trafilatura web search tool
 ├── src/
 │   ├── devbuddy/                    # package source
 │   └── *.cpp                        # C++ provider sketches
@@ -272,12 +337,13 @@ DevBuddy/
 
 | Area | Technology |
 |---|---|
-| Language | Python 3.13 (requires >= 3.11) |
+| Language | Python 3.13 (`requires-python = ">=3.12,<3.14"`) |
 | Agent orchestration | LangGraph (`StateGraph`, `InMemorySaver`, async streaming) |
 | LLM framework | LangChain (`init_chat_model`, tool calling) |
 | Models | Provider-agnostic: Google Gemini, DeepSeek, OpenAI, Anthropic, etc. |
 | Vector database | ChromaDB |
 | Embeddings | Google Gemini embeddings (`google-genai`) |
+| Web search | DuckDuckGo HTML, `httpx`, BeautifulSoup, `trafilatura` |
 | Sandboxed execution | Docker (ephemeral, network-isolated, read-only containers) |
 | Testing | pytest |
 | Packaging | uv / `pyproject.toml` |
@@ -288,7 +354,7 @@ DevBuddy/
 
 ### Requirements
 
-- Python 3.13 (3.11+ supported by `pyproject.toml`)
+- Python 3.12 or 3.13
 - Docker (for sandboxed code execution)
 - An API key for your chosen LLM provider
 - The matching LangChain provider package (`langchain-google-genai` and
@@ -300,15 +366,20 @@ DevBuddy/
 ```bash
 git clone https://github.com/GeorgiosMavropoulos/DevBuddy
 cd DevBuddy
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
 ```
 
-Or, if you use uv:
+With uv (recommended; `pyproject.toml` is the source of truth):
 
 ```bash
 uv sync
+```
+
+Or with pip and the pinned requirements file:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
 ```
 
 ### Configure
@@ -331,7 +402,8 @@ MODEL=anthropic:claude-3-5-sonnet-latest
 
 Bare Gemini model names (for example `MODEL=gemini-2.5-flash`) are treated as
 `google_genai`. The legacy `GEMINI_API_KEY` variable is still accepted when `API_KEY` is
-not set. Setup option 2 in the CLI prompts for a key and model and saves them to `.env`.
+not set. Setup option 2 in the CLI prompts for a key and model and saves them to `.env`;
+enter `back` at either prompt to keep the existing configuration.
 
 ### Run
 
@@ -345,9 +417,10 @@ or with uv:
 uv run python -m inference.entry_point
 ```
 
-Inside the CLI, choose **1** to chat with the agent, **2** to change the API key/model, or
-**3** to exit. Agents print live chain-of-thought lines (`THOUGHT: ...`) and a checklist as
-they work.
+Inside the CLI, choose **1** to chat with the orchestrator, **2** to change the API
+key/model, or **3** to exit. During chat, type `back` to return to the main menu. Agents
+print live chain-of-thought lines (`THOUGHT: ...`), and the CLI prints the final answer
+plus the coding and testing checklists.
 
 ---
 
@@ -357,18 +430,18 @@ The test suite lives in `backend/tests/` and covers:
 
 | Test File | Covers |
 |---|---|
-| `test_agents.py` | Coding, documentation, and test-writing agents (async streaming) |
+| `test_agents.py` | Coding, documentation, test-writing agents, and orchestrator routing/context passing |
 | `test_embeddings.py` | Embedding initialization, batching, and API error handling |
-| `test_entry_point.py` | CLI menu, setup flow, config checks, and exit handling |
-| `test_gemini_errors.py` | Provider error mapping and readable formatting |
-| `test_llm_client.py` | LLM client argument validation |
-| `test_llm_providers.py` | `provider:model` parsing and provider switching |
+| `test_entry_point.py` | CLI menu, chat loop, setup flow, config checks, and exit handling |
+| `test_llm_client.py` | LLM client argument validation and `provider:model` parsing |
+| `test_llm_errors.py` | Provider-agnostic error mapping and readable formatting |
+| `test_llm_providers.py` | `provider:model` forwarding, provider switching, and missing-package errors |
 | `test_loaders.py` | File validation and PDF/DOCX/text/markdown loading |
-| `test_prompts.py` | Code and test-writer system prompts |
+| `test_prompts.py` | Coding, testing, and orchestrator system prompts |
 | `test_splitter.py` | Chunk validation and recursive splitting |
 | `test_state.py` | Shared LangGraph state structure |
 | `test_tool_thought.py` | Chain-of-thought terminal output tool |
-| `test_tools.py` | File safety, path traversal, Docker flags, and language runtimes |
+| `test_tools.py` | File safety, path traversal, Docker flags, language runtimes, and `CallAgentTools` |
 | `test_vector.py` | ChromaDB initialization and validation, chunk IDs, store/retrieve |
 
 Run them with:
@@ -377,25 +450,31 @@ Run them with:
 pytest -v
 ```
 
-Current verified run (excluding the stale entry-point module, see below):
+Verified run:
 
 ```bash
-pytest -v --ignore=backend/tests/test_entry_point.py
-# 79 passed
+pytest -q
+# 128 passed
 ```
 
 ---
 
 ## ⚠️ Current status
 
-- **Missing orchestrator module:** `workflow/workflow.py` imports
-  `backend.agents.orchestrator_agent` for option `5`, and `inference/entry_point.py`
-  selects option `5` for chat. The source file `backend/agents/orchestrator_agent.py` is
-  not present in this checkout (it exists on `feature/update-flow-with-orchastrator`), so
-  importing the workflow/CLI and running the full test suite currently fail with
-  `ModuleNotFoundError: No module named 'backend.agents.orchestrator_agent'`.
-- **Stale CLI tests:** `backend/tests/test_entry_point.py` still targets the previous
-  five-option agent menu (`print_agent_menu`, `/bye`) instead of the current three-option
-  menu, so those tests fail once the orchestrator import is resolved.
+- **Full-pipeline option disabled:** the option `4` branch in `workflow/workflow.py`
+  (`generate_code → write_documentation → write_tests`) is commented out, so only options
+  `1`, `2`, `3`, and `5` compile; passing `"4"` raises `ValueError`. The CLI currently uses
+  option `5` (orchestrator).
+- **Web search not wired:** `backend/tools/web_search.py` (`WebSearchTool`) is a new,
+  untracked module with no agent call site and no unit tests yet.
 - **RAG not wired in:** ingestion and retrieval modules exist and pass unit tests, but no
   agent or workflow node currently calls them.
+- **Documentation agent not in CLI:** `DocumentationWriter` is reachable only through
+  workflow option `2` and has no CLI entry.
+- **Cleanup bug:** `backend/clean_old_files/clean_old_files_ttl.py` uses `os.path.exists`
+  without importing `os`, so a directory it tries to delete raises `NameError`.
+- **Stale requirements file:** `requirements.txt` predates the new web-search dependencies
+  (`beautifulsoup4`, `trafilatura`) and the added `httpx`/`torch`/`onnxruntime` pinning in
+  `pyproject.toml`; prefer `uv sync`.
+- **CI Python mismatch:** `.github/workflows/ci.yml` still sets up Python 3.11 while
+  `pyproject.toml` requires `>=3.12,<3.14`.
