@@ -97,7 +97,7 @@ def print_menu() -> str:
 
 
 def _prompt_request() -> str:
-    """Ask the user for a non-empty coding/testing request."""
+    """Ask the user for a non-empty chat message."""
     while True:
         request = input("\nYou (or type 'back' for menu): ").strip()
         if request:
@@ -126,14 +126,15 @@ async def main() -> None:
 
     workflow = Workflow()
 
-    thread_id = str(uuid.uuid4())
-    config = {"configurable": {"thread_id": thread_id}}
-    is_first_turn = True
     while True:
         menu_option = print_menu()
 
         if menu_option == "1":
             print("\nChat started. Type 'back' to return to the main menu.")
+            # Each chat session gets a fresh thread and initialized state.
+            thread_id = str(uuid.uuid4())
+            config = {"configurable": {"thread_id": thread_id}}
+            is_first_turn = True
             while True:
                 request = _prompt_request()
                 if request.lower() in EXIT_CHAT_COMMANDS:
@@ -172,8 +173,6 @@ async def main() -> None:
                     print("\nChecklist (Testing agent):")
                     print(
                         ChecklistTool.format_checklist(out["test_checklist"]))
-        
-     
 
         elif menu_option == "2":
             if prompt_setup():
@@ -181,14 +180,9 @@ async def main() -> None:
             continue
 
         elif menu_option == "3":
-                    print("Thanks for using Oh My Code")
-                    break
+            print("Thanks for using Oh My Code")
+            break
 
-        else:
-            print("Invalid choise.")
-            continue
-
-        
 
 
 if __name__ == "__main__":
