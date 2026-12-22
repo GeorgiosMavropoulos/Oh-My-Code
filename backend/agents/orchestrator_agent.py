@@ -11,6 +11,8 @@ from langchain_core.messages import (
 )
 
 from backend.agents.coding_agent import CodingAgent
+from backend.agents.documentation_write import DocumentationWriter
+from backend.agents.search_agent import SearchAgent
 from backend.agents.test_writer import TestWriter
 from backend.api_errors.error_mapping import LLMErrors
 from backend.llm.llm_client import LLMClient, MODEL_ENV, get_api_key
@@ -39,6 +41,8 @@ class OrchestratorAgent:
 
         self.coding_agent = CodingAgent(workdir=workdir)
         self.test_agent = TestWriter(workdir=workdir)
+        self.search_agent = SearchAgent()
+        self.documentation_agent = DocumentationWriter()
 
         async def delegate_coding(task: str) -> str:
             return await self._delegate(
@@ -50,9 +54,23 @@ class OrchestratorAgent:
                 self.test_agent.write_tests, task, label="testing"
             )
 
+        async def delegate_web_search(task: str) -> str:
+            return await self._delegate(
+                self.search_agent.search_web, task, label="web_search"
+            )
+
+        async def delegate_documentation(task: str) -> str:
+            return await self._delegate(
+                self.documentation_agent.write_documentation,
+                task,
+                label="documentation",
+            )
+
         self.call_agent_tools = CallAgentTools(
             coding_delegate=delegate_coding,
             testing_delegate=delegate_testing,
+            web_search_delegate=delegate_web_search,
+            documentation_delegate=delegate_documentation,
         )
         self.tools = [
             ThoughtTool.tool_thought,
@@ -81,6 +99,7 @@ class OrchestratorAgent:
             "task": task.strip(),
             "code": context.get("code", ""),
             "docs": context.get("docs", ""),
+            "search_results": context.get("search_results", ""),
             "checklist": [dict(item) for item in context.get("checklist", [])],
             "test_checklist": [
                 dict(item) for item in context.get("test_checklist", [])
@@ -109,7 +128,7 @@ class OrchestratorAgent:
             if key in update and isinstance(update[key], list):
                 context[key] = update[key]
 
-        for key in ("code", "docs"):
+        for key in ("code", "docs", "search_results"):
             if update.get(key):
                 context[key] = update[key]
 
@@ -118,7 +137,12 @@ class OrchestratorAgent:
             return f"Error from {label} agent: {update['error']}"
 
         context["error"] = ""
-        summary = update.get("code") or f"The {label} agent completed the task."
+        summary = (
+            update.get("code")
+            or update.get("docs")
+            or update.get("search_results")
+            or f"The {label} agent completed the task."
+        )
         files = context.get("generated_files", [])
         files_line = ", ".join(files) if files else "none"
         return (
@@ -135,6 +159,7 @@ class OrchestratorAgent:
             "task": state.get("task", ""),
             "code": state.get("code", ""),
             "docs": state.get("docs", ""),
+            "search_results": "",
             "checklist": checklist,
             "test_checklist": test_checklist,
             "generated_files": generated_files,

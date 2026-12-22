@@ -189,11 +189,17 @@ def test_test_writer_max_iterations_keeps_checklists_separate(mock_llm_client_cl
     assert result["generated_files"] == ["src/environment.rs"]
 
 
+@patch("backend.agents.orchestrator_agent.DocumentationWriter")
+@patch("backend.agents.orchestrator_agent.SearchAgent")
 @patch("backend.agents.orchestrator_agent.TestWriter")
 @patch("backend.agents.orchestrator_agent.CodingAgent")
 @patch("backend.agents.orchestrator_agent.LLMClient")
 def test_orchestrator_routes_and_passes_context(
-    mock_llm_client_cls, mock_coding_cls, mock_test_cls
+    mock_llm_client_cls,
+    mock_coding_cls,
+    mock_test_cls,
+    mock_search_cls,
+    mock_docs_cls,
 ):
     """Orchestrator calls agents as tools and passes context coding -> tester."""
     mock_llm_instance = MagicMock()
@@ -203,6 +209,8 @@ def test_orchestrator_routes_and_passes_context(
     test_agent = MagicMock()
     mock_coding_cls.return_value = coding_agent
     mock_test_cls.return_value = test_agent
+    mock_search_cls.return_value = MagicMock()
+    mock_docs_cls.return_value = MagicMock()
 
     received = {}
 
@@ -277,6 +285,8 @@ def test_orchestrator_routes_and_passes_context(
         "tool_thought",
         "call_coding_agent",
         "call_testing_agent",
+        "call_web_search_agent",
+        "call_documentation_agent",
     }
     assert received["coding"]["task"] == "Build a calculator"
     assert received["testing"]["task"] == "Write tests for it"
@@ -290,16 +300,24 @@ def test_orchestrator_routes_and_passes_context(
     assert result["error"] == ""
 
 
+@patch("backend.agents.orchestrator_agent.DocumentationWriter")
+@patch("backend.agents.orchestrator_agent.SearchAgent")
 @patch("backend.agents.orchestrator_agent.TestWriter")
 @patch("backend.agents.orchestrator_agent.CodingAgent")
 @patch("backend.agents.orchestrator_agent.LLMClient")
 def test_orchestrator_rejects_empty_task(
-    mock_llm_client_cls, mock_coding_cls, mock_test_cls
+    mock_llm_client_cls,
+    mock_coding_cls,
+    mock_test_cls,
+    mock_search_cls,
+    mock_docs_cls,
 ):
     """Orchestrator returns an error and calls no agent for an empty task."""
     mock_llm_client_cls.return_value = MagicMock()
     mock_coding_cls.return_value = MagicMock()
     mock_test_cls.return_value = MagicMock()
+    mock_search_cls.return_value = MagicMock()
+    mock_docs_cls.return_value = MagicMock()
 
     from backend.agents.orchestrator_agent import OrchestratorAgent
 
