@@ -6,24 +6,29 @@ readme = "README.md"
 authors = [
     { name = "GeorgiosMavropoulos", email = "gmavropouloscoding@gmail.com" }
 ]
-requires-python = ">=3.11"
+requires-python = ">=3.12,<3.14"
 dependencies = [
+    "beautifulsoup4>=4.15.0",
     "chromadb",
     "docx2txt",
     "Flask",
     "google-api-core>=2.46.0",
     "google-genai",
+    "httpx>=0.29.0",
     "langchain>=1.7.0",
     "langchain-core",
     "langchain-deepseek",
     "langchain-google-genai",
     "langchain-text-splitters",
+    "onnxruntime>=1.32.0",
     "pydantic",
     "pypdf",
     "python-dotenv",
     "requests",
     "tavily-python",
     "tiktoken",
+    "torch>=2.16.0",
+    "trafilatura>=2.4.0",
 ]
 
 [project.scripts]
