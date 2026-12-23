@@ -11,6 +11,8 @@ Classes:
         files inside ephemeral Docker sandboxes.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from pathlib import Path
 import subprocess
@@ -86,7 +88,7 @@ class CodeExecutionTool:
 
     def __init__(
         self,
-        workdir: str | Path = "generated",
+        workdir: str | Path | None = None,
         runtimes: dict[str, LanguageRuntime] | None = None,
         timeout_seconds: int = 30,
     ) -> None:
@@ -94,12 +96,16 @@ class CodeExecutionTool:
 
         Args:
             workdir: Directory path where generated code files are stored.
+                Defaults to the current working directory (the folder the user
+                started the agent in).
             runtimes: Optional custom extension-to-runtime mapping. Defaults to
                 `DEFAULT_RUNTIMES`.
             timeout_seconds: Execution timeout in seconds before killing the
                 process inside the container.
         """
-        self.workdir = Path(workdir).resolve()
+        self.workdir = (
+            Path(workdir).resolve() if workdir is not None else Path.cwd().resolve()
+        )
         self.runtimes = runtimes or DEFAULT_RUNTIMES
         self.timeout_seconds = timeout_seconds
 

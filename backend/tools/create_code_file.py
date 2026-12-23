@@ -1,9 +1,12 @@
 """Tools allowing LLM agents to safely create, read, and inspect code files.
 
 All file operations are strictly confined to a designated workspace directory
-(defaulting to `generated/`) to stay synchronized with `CodeExecutionTool` and
-prevent path-traversal access to the host project.
+(defaulting to the current working directory, i.e. the folder the user started
+the agent in) to stay synchronized with `CodeExecutionTool` and prevent
+path-traversal access outside that folder.
 """
+from __future__ import annotations
+
 import subprocess
 from pathlib import Path
 from langchain_core.tools import StructuredTool
@@ -12,14 +15,16 @@ from langchain_core.tools import StructuredTool
 class CodeTool:
     """Provides sandboxed file creation, reading, and test-summary tools."""
 
-    def __init__(self, workdir: str | Path = "generated") -> None:
+    def __init__(self, workdir: str | Path | None = None) -> None:
         """Initialize `CodeTool` bound to a specific workspace directory.
 
         Args:
             workdir: Base folder where all generated files are stored and read.
-                Must match the `workdir` used by `CodeExecutionTool`.
+                Defaults to the current working directory (the folder the user
+                started the agent in). Must match the `workdir` used by
+                `CodeExecutionTool`.
         """
-        self.workdir = Path(workdir).resolve()
+        self.workdir = Path(workdir).resolve() if workdir is not None else Path.cwd().resolve()
         self.workdir.mkdir(parents=True, exist_ok=True)
 
     def _resolve_safe_path(self, filename: str) -> Path | None:

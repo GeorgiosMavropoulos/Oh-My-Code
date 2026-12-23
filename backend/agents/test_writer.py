@@ -11,7 +11,10 @@ Classes:
         files, and return updated graph state.
 """
 
+from __future__ import annotations
+
 import os
+from pathlib import Path
 from typing import Dict, List
 
 from langchain_core.messages import (
@@ -35,7 +38,7 @@ class TestWriter:
 
     __test__ = False
 
-    def __init__(self, workdir: str = "generated") -> None:
+    def __init__(self, workdir: str | Path | None = None) -> None:
         """Initialize the LLM client, workspace-bound file tools, and prompt."""
         model = os.getenv(MODEL_ENV)
         api_key = get_api_key()

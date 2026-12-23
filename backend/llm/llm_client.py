@@ -1,4 +1,6 @@
 """This Module instanciates the reusable, provider-agnostic LLM client"""
+from __future__ import annotations
+
 import math
 import os
 

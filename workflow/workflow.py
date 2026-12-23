@@ -5,6 +5,10 @@ graphs for running individual agents or the full end-to-end pipeline with
 in-memory state checkpointing.
 """
 
+from __future__ import annotations
+
+from pathlib import Path
+
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import StateGraph
 
@@ -15,20 +19,22 @@ from backend.agents.search_agent import SearchAgent
 from backend.agents.test_writer import TestWriter
 from backend.state.state import State
 
-from backend.clean_old_files.clean_old_files_ttl import cleanup_old_workspaces
+
 class Workflow:
     """Builds and compiles LangGraph workflows for single or chained agents."""
 
-    def __init__(self, workdir: str = "generated") -> None:
+    def __init__(self, workdir: str | Path | None = None) -> None:
         """Initialize the workflow manager with an in-memory checkpointer.
 
         Args:
-            workdir: Shared workspace directory passed to the agents.
+            workdir: Shared workspace directory passed to the agents. Defaults
+                to the current working directory (the folder the user started
+                the agent in). The agents never write outside this folder.
         """
         self.checkpoint = InMemorySaver()
-        self.workdir = workdir
-        #clean working dir
-        cleanup_old_workspaces(self.workdir, max_age_seconds=3600)
+        self.workdir = (
+            str(Path(workdir).resolve()) if workdir is not None else str(Path.cwd().resolve())
+        )
 
     def execute_workflow(self, agent_name: str):
         """Build and compile the StateGraph for the selected workflow option.

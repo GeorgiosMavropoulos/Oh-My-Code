@@ -104,6 +104,67 @@ def test_run_code_truncates_long_output(tmp_path):
     assert lines[1].endswith("B" * 3000)
 
 
+def test_code_tool_defaults_to_current_working_directory(tmp_path, monkeypatch):
+    """CodeTool writes inside the folder the agent was started in by default."""
+    from backend.tools.create_code_file import CodeTool
+
+    monkeypatch.chdir(tmp_path)
+    tool = CodeTool()
+
+    assert tool.workdir == tmp_path.resolve()
+    result = tool.create_code_file("src/hello.py", "print('hi')")
+    assert result.startswith("Success:")
+    assert (tmp_path / "src" / "hello.py").read_text(encoding="utf-8") == "print('hi')"
+    assert not (tmp_path / "generated").exists()
+
+
+def test_code_tool_blocks_writes_outside_start_folder(tmp_path, monkeypatch):
+    """Agents cannot create, read, or edit files outside the start folder."""
+    from backend.tools.create_code_file import CodeTool
+
+    start = tmp_path / "my-project"
+    start.mkdir()
+    outside = tmp_path / "outside.py"
+    outside.write_text("original", encoding="utf-8")
+    monkeypatch.chdir(start)
+    tool = CodeTool()
+
+    assert "Invalid or unsafe filename" in tool.create_code_file("../outside.py", "hacked")
+    assert outside.read_text(encoding="utf-8") == "original"
+    assert "Invalid or unsafe filename" in tool.edit_file("../outside.py", "original", "x")
+    assert "Invalid or unsafe filename" in tool.read_file(str(outside))
+    assert "Directory not found or outside workspace" in tool.run_ls("..")
+
+
+def test_execution_tool_defaults_to_current_working_directory(tmp_path, monkeypatch):
+    """CodeExecutionTool resolves relative files against the start folder."""
+    from backend.tools.execute_code import CodeExecutionTool
+
+    monkeypatch.chdir(tmp_path)
+    assert CodeExecutionTool().workdir == tmp_path.resolve()
+
+
+def test_workflow_defaults_to_current_working_directory_without_cleanup(
+    tmp_path, monkeypatch
+):
+    """Workflow uses cwd and never deletes existing user folders on startup."""
+    import os
+    import time
+
+    from workflow.workflow import Workflow
+
+    old_dir = tmp_path / "existing-project"
+    old_dir.mkdir()
+    stale = time.time() - 7200
+    os.utime(old_dir, (stale, stale))
+    monkeypatch.chdir(tmp_path)
+
+    workflow = Workflow()
+
+    assert workflow.workdir == str(tmp_path.resolve())
+    assert old_dir.exists()
+
+
 def test_call_agent_tools_delegate_and_expose_names():
     """Routing tools expose the expected names and forward the task."""
     import asyncio
