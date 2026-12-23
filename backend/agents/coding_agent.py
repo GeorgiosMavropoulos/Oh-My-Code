@@ -5,7 +5,10 @@ to write source files, execute them inside an isolated Docker sandbox, apply
 targeted edits when errors occur, and track progress via a checklist.
 """
 
+from __future__ import annotations
+
 import os
+from pathlib import Path
 from typing import Dict, List
 
 from langchain_core.messages import (
@@ -28,7 +31,7 @@ from backend.tools.tool_thought import ThoughtTool
 class CodingAgent:
     """LangGraph agent node that writes, tests, and fixes code in a sandbox."""
 
-    def __init__(self, workdir: str = "generated") -> None:
+    def __init__(self, workdir: str | Path | None = None) -> None:
         """Initialize the LLM client, sandboxed tools, and prompt builder."""
         model = os.getenv(MODEL_ENV)
         api_key = get_api_key()

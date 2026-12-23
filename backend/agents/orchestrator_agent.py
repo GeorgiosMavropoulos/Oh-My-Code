@@ -1,6 +1,9 @@
+from __future__ import annotations
+
 from contextvars import ContextVar
 import inspect
 import os
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from langchain_core.messages import (
@@ -32,7 +35,7 @@ _CURRENT_CONTEXT: ContextVar[Optional[Dict]] = ContextVar(
 class OrchestratorAgent:
     """LangGraph agent node that delegates work to specialist agents as tools."""
 
-    def __init__(self, workdir: str = "generated") -> None:
+    def __init__(self, workdir: str | Path | None = None) -> None:
         model = os.getenv(MODEL_ENV)
         api_key = get_api_key()
         self.llm = LLMClient(model, 0.5, api_key)

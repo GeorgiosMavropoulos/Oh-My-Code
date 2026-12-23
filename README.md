@@ -69,8 +69,9 @@ execution, checklists, and chain-of-thought visibility in the terminal.
   tracking, chain-of-thought printing, agent delegation, and Docker execution.
 - **Hardened code execution** — network-isolated, read-only, resource-limited Docker
   containers for Python, JavaScript, TypeScript, shell, Go, Rust, and Java.
-- **Workspace safety** — all file operations are confined to `generated/`, path traversal
-  is blocked, and stale workspace directories are cleaned up automatically.
+- **Workspace safety** — all file operations are confined to the folder the CLI was
+  started in (the current working directory), path traversal and absolute paths escaping
+  that folder are blocked, and existing user folders are never deleted.
 - **Conversational memory** — LangGraph `InMemorySaver` checkpoints keyed by a per-session
   thread ID, with `messages` carried through the graph state across turns.
 - **Web search module** (`backend/tools/web_search.py`) — DuckDuckGo HTML search,
@@ -106,9 +107,10 @@ The async CLI entry point manages the user session:
 
 ### 2. Workflow orchestration (`workflow/workflow.py`)
 
-`Workflow` builds and compiles LangGraph `StateGraph` graphs with `InMemorySaver` and
-calls `cleanup_old_workspaces("generated", max_age_seconds=3600)` on startup. The
-`execute_workflow(agent_name)` options are:
+`Workflow` builds and compiles LangGraph `StateGraph` graphs with `InMemorySaver`. By
+default its workspace is the current working directory — the folder the user started the
+CLI in — and every agent writes files there (never into a fixed `generated/` folder and
+never outside the start folder). The `execute_workflow(agent_name)` options are:
 
 - **Option 1** — Coding agent (`generate_code`)
 - **Option 2** — Tester / Test Writer (`write_tests`)
@@ -203,8 +205,9 @@ calls `cleanup_old_workspaces("generated", max_age_seconds=3600)` on startup. Th
 
 ### File tools — `CodeTool` (`backend/tools/create_code_file.py`)
 
-All paths are resolved inside the workspace (`generated/` by default); `..` and absolute
-paths escaping the workspace are rejected.
+All paths are resolved inside the workspace (the current working directory by default,
+i.e. the folder the CLI was started in); `..` and absolute paths escaping the workspace
+are rejected.
 
 | Tool | Purpose |
 |---|---|
@@ -267,8 +270,9 @@ used by `SearchAgent` (workflow option `3`) and exposed to the orchestrator thro
 
 ### Workspace cleanup — `backend/clean_old_files/clean_old_files_ttl.py`
 
-`cleanup_old_workspaces` deletes session directories under `generated/` older than the TTL
-(one hour by default) when a workflow starts.
+`cleanup_old_workspaces` deletes directories under a given base dir older than the TTL.
+It is no longer invoked by the workflow: the workspace is now the user's own folder, so
+automatic deletion on startup could destroy the user's project directories.
 
 ---
 
@@ -328,7 +332,7 @@ DevBuddy/
 ├── src/
 │   ├── devbuddy/                    # package source
 │   └── *.cpp                        # C++ provider sketches
-├── generated/                       # default agent workspace (runtime output)
+├── generated/                       # legacy default workspace (no longer used; agents write to cwd)
 ├── pyproject.toml                   # project metadata & dependencies (uv)
 ├── requirements.txt                 # pinned dependencies
 └── README.md
