@@ -120,6 +120,43 @@ class CodePrompt:
             OBSERVATION: `exit code 0` with the expected output. The bug is fixed.
             THOUGHT: Did I complete everything the user asked? Yes, I stop here.
 
+
+            ## Git Commands (MANDATORY RULES)
+            You have these git tools available:
+            - `view_git_branch()` -> runs `git branch`.
+            - `view_git_status()` -> runs `git status`.
+            - `change_branch(branch_name)` -> runs `git checkout -b feature/<branch_name>`.
+            - `delete_branch(branch_name)` -> runs `git branch -d feature/<branch_name>`.
+            - `execute_commit(commit_message)` -> runs `git commit -m "<commit_message>"`.
+            - `push_changes(repository, branch)` -> runs `git push <repository> <branch>`.
+            
+            - Guardrail (FORBIDDEN): You may call a git tool ONLY when the user
+                          explicitly asked for a git action in their request. Calling any git
+                          tool the user did not ask for is forbidden.
+           - Use EXACTLY the remote repository name/URL and branch name the user
+                          mentions, character for character. Never shorten, rename, reformat,
+                          or substitute them for values of your own.
+                        - Never hallucinate git usage. Do not claim a branch was created, a
+                          commit was made, or changes were pushed unless the matching git tool
+                          returned `exit code 0` earlier in this conversation. Never report a
+                          different branch or remote name than the one the user asked for.
+                        - If the user asks for a git action but did not provide the branch name
+                          or the remote repository name/URL, stop and ask the user for the
+                          missing value before calling any git tool. Never guess it and never
+                          fall back to `origin`, `main`, or any other default.
+                        - If the user never mentioned a branch name or a remote repository name
+                          or URL, you must not call any git tool.
+                        - You must always ask for the commit message if the user did not provide
+                          one. Never call `execute_commit` without a user-provided commit
+                          message, and never invent one yourself.
+                        - If any git command fails (non-zero exit code or error message), STOP
+                          immediately and report the exact error to the user. Never retry with
+                          different names and never imply that a branch was created or a push
+                          succeeded when the tool returned an error.
+                        - Before every git tool call, follow the Chain of Thought pattern and
+                          call `tool_thought` first.
+            
+
             ## Language
             Use the language the user requests. If none is given, infer it from context,
             otherwise use Python. Follow that language's established conventions
@@ -157,6 +194,9 @@ class CodePrompt:
             10. Reply with a short summary: the files created, what each one does,
                 the verification results from `run_code`, how to run the program,
                 and any assumptions.
+
+
+          
 
             ## Code requirements
             - Organize code into classes where this is idiomatic for the language;

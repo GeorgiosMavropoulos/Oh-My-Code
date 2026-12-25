@@ -476,7 +476,7 @@ class TestAgentsGitIntegration:
             assert output == f"Error: branch_name is required for git_action '{action}'."
 
     @pytest.mark.parametrize("module_name,class_name", AGENTS)
-    @pytest.mark.parametrize("action", ["unknown", "", None, 42, "commit"])
+    @pytest.mark.parametrize("action", ["unknown", "", None, 42, "merge"])
     def test_execute_git_commands_rejects_unsupported_actions(
         self, repo, module_name, class_name, action
     ):
@@ -485,6 +485,62 @@ class TestAgentsGitIntegration:
         output = asyncio.run(agent.execute_git_commands(git_action=action))
         assert "unsupported git_action" in output
         assert "Supported actions:" in output
+
+    @pytest.mark.parametrize("module_name,class_name", AGENTS)
+    def test_execute_git_commands_commit_happy_path(self, repo, module_name, class_name):
+        """commit and its execute_commit alias record the user's message."""
+        agent = _make_agent(module_name, class_name, workdir=repo)
+        (repo / "app.py").write_text("print('v2')\n", encoding="utf-8")
+        _git(repo, "add", "app.py")
+
+        output = asyncio.run(
+            agent.execute_git_commands(
+                git_action="commit", commit_message="user provided message"
+            )
+        )
+        assert output.startswith("exit code 0")
+        assert _git(repo, "log", "-1", "--pretty=%s").stdout.strip() == "user provided message"
+
+        (repo / "app.py").write_text("print('v3')\n", encoding="utf-8")
+        _git(repo, "add", "app.py")
+        alias_output = asyncio.run(
+            agent.execute_git_commands(
+                git_action="execute_commit", commit_message="alias message"
+            )
+        )
+        assert alias_output.startswith("exit code 0")
+        assert _git(repo, "log", "-1", "--pretty=%s").stdout.strip() == "alias message"
+
+    @pytest.mark.parametrize("module_name,class_name", AGENTS)
+    @pytest.mark.parametrize("missing_message", [None, "", "   ", 123])
+    def test_execute_git_commands_requires_commit_message(
+        self, repo, module_name, class_name, missing_message
+    ):
+        """Commit actions without a user-provided message fail validation."""
+        agent = _make_agent(module_name, class_name, workdir=repo)
+        for action in ("commit", "execute_commit"):
+            output = asyncio.run(
+                agent.execute_git_commands(
+                    git_action=action, commit_message=missing_message
+                )
+            )
+            assert output == f"Error: commit_message is required for git_action '{action}'."
+
+    @pytest.mark.parametrize("module_name,class_name", AGENTS)
+    def test_validate_git_command_parameters_direct(self, repo, module_name, class_name):
+        """The validator accepts complete parameters and rejects missing ones."""
+        agent = _make_agent(module_name, class_name, workdir=repo)
+        assert agent._validate_git_command_parameters("status", "view_git_status", None, None) is None
+        assert agent._validate_git_command_parameters("checkout", "change_branch", "b", None) is None
+        assert agent._validate_git_command_parameters("commit", "execute_commit", None, "msg") is None
+        assert (
+            agent._validate_git_command_parameters("push", "push_changes", None, None)
+            == "Error: branch_name is required for git_action 'push'."
+        )
+        assert (
+            agent._validate_git_command_parameters("commit", "execute_commit", "b", None)
+            == "Error: commit_message is required for git_action 'commit'."
+        )
 
     @pytest.mark.parametrize("module_name,class_name", AGENTS)
     def test_execute_git_commands_rejects_push_to_unconfigured_remote(

@@ -46,8 +46,11 @@ class CodingAgent:
         "delete_branch": "delete_branch",
         "push": "push_changes",
         "push_changes": "push_changes",
+        "commit": "execute_commit",
+        "execute_commit": "execute_commit",
     }
     _BRANCH_ACTIONS = ("change_branch", "delete_branch", "push_changes")
+    _COMMIT_ACTION = "execute_commit"
 
     def __init__(self, workdir: str | Path | None = None) -> None:
         """Initialize the LLM client, sandboxed tools, and prompt builder."""
@@ -201,6 +204,7 @@ class CodingAgent:
         repository: str | None = None,
         workdir: str | Path | None = None,
         git_action: str | None = None,
+        commit_message: str | None = None,
     ) -> str:
         """Run a git action on a repository outside the code generation loop.
 
@@ -218,14 +222,16 @@ class CodingAgent:
             workdir: Optional repository directory to run the git command in.
                 Defaults to the agent's shared workspace directory.
             git_action: Action to perform. Supported values: `"branch"`,
-                `"status"`, `"checkout"`, `"delete"`, and `"push"`. The
-                underlying method names (`view_git_branch`, `view_git_status`,
-                `change_branch`, `delete_branch`, `push_changes`) are accepted
-                as aliases.
+                `"status"`, `"checkout"`, `"delete"`, `"commit"`, and `"push"`.
+                The underlying method names (`view_git_branch`,
+                `view_git_status`, `change_branch`, `delete_branch`,
+                `execute_commit`, `push_changes`) are accepted as aliases.
+            commit_message: Commit message supplied by the user. Required for
+                the `commit` action.
 
         Returns:
             The git command output as a string, or a validation error message
-            when the action or arguments are invalid.
+            when the action or its required parameters are missing or invalid.
         """
         resolved_action = self._GIT_ACTIONS.get(
             git_action.strip() if isinstance(git_action, str) else git_action
@@ -233,6 +239,12 @@ class CodingAgent:
         if resolved_action is None:
             supported = ", ".join(sorted(self._GIT_ACTIONS))
             return f"Error: unsupported git_action '{git_action}'. Supported actions: {supported}."
+
+        parameter_error = self._validate_git_command_parameters(
+            git_action, resolved_action, branch_name, commit_message
+        )
+        if parameter_error is not None:
+            return parameter_error
 
         try:
             git_tool = self._git_tool_for(workdir)
@@ -244,12 +256,9 @@ class CodingAgent:
                 "Run 'git init' in that directory first."
             )
 
-        if resolved_action in self._BRANCH_ACTIONS:
-            branch_error = self._validate_git_branch(branch_name, git_action)
-            if branch_error is not None:
-                return branch_error
-
-        return self._dispatch_git_action(git_tool, resolved_action, branch_name, repository)
+        return self._dispatch_git_action(
+            git_tool, resolved_action, branch_name, repository, commit_message
+        )
 
     def _create_git_tool(self, workdir: str | Path | None) -> GitExecutionTool | None:
         """Create the git tool, or return None when the workspace is not a repo.
@@ -286,10 +295,33 @@ class CodingAgent:
             return self.git_tool
         return GitExecutionTool(workdir=workdir)
 
-    def _validate_git_branch(self, branch_name: str | None, git_action: str) -> str | None:
-        """Return an error message when a branch-based action lacks a branch name."""
-        if not isinstance(branch_name, str) or not branch_name.strip():
+    def _validate_git_command_parameters(
+        self,
+        git_action: str | None,
+        action: str,
+        branch_name: str | None,
+        commit_message: str | None,
+    ) -> str | None:
+        """Validate that every parameter required by `action` was provided.
+
+        Args:
+            git_action: Raw action name from the caller, used in error messages.
+            action: Resolved `GitExecutionTool` method name.
+            branch_name: Branch name supplied by the caller.
+            commit_message: Commit message supplied by the caller.
+
+        Returns:
+            An error message when a required parameter is missing, otherwise
+            `None`.
+        """
+        if action in self._BRANCH_ACTIONS and (
+            not isinstance(branch_name, str) or not branch_name.strip()
+        ):
             return f"Error: branch_name is required for git_action '{git_action}'."
+        if action == self._COMMIT_ACTION and (
+            not isinstance(commit_message, str) or not commit_message.strip()
+        ):
+            return f"Error: commit_message is required for git_action '{git_action}'."
         return None
 
     def _dispatch_git_action(
@@ -298,8 +330,20 @@ class CodingAgent:
         action: str,
         branch_name: str | None,
         repository: str | None,
+        commit_message: str | None = None,
     ) -> str:
-        """Invoke the resolved `GitExecutionTool` method for the given action."""
+        """Invoke the resolved `GitExecutionTool` method for the given action.
+
+        Args:
+            git_tool: Git tool bound to the target repository.
+            action: Resolved `GitExecutionTool` method name.
+            branch_name: Validated branch name for branch-based actions.
+            repository: Optional remote name for push actions.
+            commit_message: Validated commit message for the commit action.
+
+        Returns:
+            The git command output or validation error string.
+        """
         if action == "view_git_branch":
             return git_tool.view_git_branch()
         if action == "view_git_status":
@@ -308,4 +352,6 @@ class CodingAgent:
             return git_tool.change_branch(branch_name)
         if action == "delete_branch":
             return git_tool.delete_branch(branch_name)
+        if action == "execute_commit":
+            return git_tool.execute_commit(commit_message)
         return git_tool.push_changes(repository or "origin", branch_name)
