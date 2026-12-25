@@ -8,6 +8,8 @@ validating all user-supplied values. Pushes are restricted to remotes that the
 user has already configured in the repository.
 
 Classes:
+    GitRepositoryNotInitializedError: Raised when the target directory is not
+        an initialized git repository.
     GitExecutionTool: Runs validated git subcommands and exposes them as
         LangChain `StructuredTool` objects.
 """
@@ -23,6 +25,10 @@ from langchain_core.tools import StructuredTool
 FEATURE_PREFIX = "feature/"
 _BRANCH_NAME_PATTERN = re.compile(r"^[A-Za-z0-9._/-]+$")
 _REMOTE_NAME_PATTERN = re.compile(r"^[A-Za-z0-9._/-]+$")
+
+
+class GitRepositoryNotInitializedError(ValueError):
+    """Raised when a directory is not an initialized git repository."""
 
 
 class GitExecutionTool:
@@ -53,9 +59,12 @@ class GitExecutionTool:
                 `timeout_seconds` is not an integer.
             ValueError: If `workdir` does not exist or is not a directory, or
                 if `timeout_seconds` is not positive.
+            GitRepositoryNotInitializedError: If `workdir` is not an
+                initialized git repository.
         """
         self.workdir = self._resolve_workdir(workdir)
         self.timeout_seconds = self._validate_timeout(timeout_seconds)
+        self._ensure_repository_initialized()
 
     # --- Private validation helpers ---
 
@@ -105,6 +114,38 @@ class GitExecutionTool:
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be a positive integer.")
         return timeout_seconds
+
+    def _ensure_repository_initialized(self) -> None:
+        """Verify that `self.workdir` is inside an initialized git repository.
+
+        Raises:
+            GitRepositoryNotInitializedError: If git is unavailable, the
+                directory is outside any work tree, or no repository has been
+                initialized there yet.
+        """
+        try:
+            result = subprocess.run(
+                ["git", "rev-parse", "--is-inside-work-tree"],
+                cwd=self.workdir,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=self.timeout_seconds,
+            )
+        except FileNotFoundError as exc:
+            raise GitRepositoryNotInitializedError(
+                "git executable not found on PATH."
+            ) from exc
+        except subprocess.TimeoutExpired as exc:
+            raise GitRepositoryNotInitializedError(
+                f"timed out while checking whether '{self.workdir}' is a git repository."
+            ) from exc
+
+        if result.returncode != 0 or result.stdout.strip() != "true":
+            raise GitRepositoryNotInitializedError(
+                f"'{self.workdir}' is not an initialized git repository. "
+                "Run 'git init' in that directory first."
+            )
 
     # --- Private helpers ---
 
