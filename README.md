@@ -66,7 +66,12 @@ execution, checklists, and chain-of-thought visibility in the terminal.
   provider API/transport exceptions into a standard `[code STATUS] retryable=... cause=...
   action=...` message across Gemini, DeepSeek, OpenAI, Anthropic, and others.
 - **Tool-using agents** — file creation/reading/editing, directory listing, checklist
-  tracking, chain-of-thought printing, agent delegation, and Docker execution.
+  tracking, chain-of-thought printing, agent delegation, Docker execution, and git commands.
+- **Git execution** — coding and testing agents can inspect branches/status, create and
+  delete `feature/<name>` branches, commit, and push to a remote the user configured.
+  Every command is validated, runs without a shell in the shared workspace, and is gated
+  behind prompt guardrails (only when the user asked, exact user-supplied names, stop on
+  failure).
 - **Hardened code execution** — network-isolated, read-only, resource-limited Docker
   containers for Python, JavaScript, TypeScript, shell, Go, Rust, and Java.
 - **Workspace safety** — all file operations are confined to the folder the CLI was
@@ -122,12 +127,18 @@ never outside the start folder). The `execute_workflow(agent_name)` options are:
 ### 3. Agents (`backend/agents/`)
 
 - **`CodingAgent`** — async tool-calling loop (up to 20 iterations) using streaming LLM
-  responses. Binds file tools, `run_code`, checklist tools, and `tool_thought`. Tracks
-  created files in `generated_files` and formats errors via `LLMErrors`.
+  responses. Binds file tools, `run_code`, the six git tools, checklist tools, and
+  `tool_thought`. Tracks created files in `generated_files` and formats errors via
+  `LLMErrors`. Also exposes `execute_git_commands(...)`, a standalone async method that
+  runs a git action outside the generation loop (see Git execution tool below).
 - **`TestWriter`** — async tool-calling loop for authoring tests. Receives
   `generated_files` from state, reads source files, writes tests, optionally runs them in
-  Docker, and can patch confirmed source bugs with `edit_file`. Its progress steps live in
-  its own `test_checklist`, so it never overwrites the coding agent's `checklist`.
+  Docker, can patch confirmed source bugs with `edit_file`, and binds the same six git
+  tools plus its own `execute_git_commands(...)`. Its progress steps live in its own
+  `test_checklist`, so it never overwrites the coding agent's `checklist`.
+- Both agents create their `GitExecutionTool` lazily: if the workspace is not an
+  initialized git repository, the git tools are omitted from the tool list and
+  `execute_git_commands` returns a clear `git init` error instead of crashing.
 - **`DocumentationWriter`** — invokes the LLM with the generated code and returns concise
   documentation in `docs`.
 - **`OrchestratorAgent`** — LangGraph node for option `5`. It holds a `CodingAgent`, a
@@ -192,10 +203,17 @@ never outside the start folder). The `execute_workflow(agent_name)` options are:
   every action, inspect the workspace with `run_ls`/`read_file`, plan with `add_step`, put
   each class in its own file, create files with `create_code_file`, verify with `run_code`,
   fix failures with `edit_file` (up to 3 attempts per issue), and finish with a summary.
+  It includes a `## Git Commands` section with the git tool list and guardrails.
 - `test_code_prompt/tester_prompt.py` — instructs the test writer to read source files,
   create one test file per class, run tests in the sandbox, diagnose failures, fix tests
   (or confirmed source bugs) with `edit_file`, and report coverage with
-  `display_covered_testing`.
+  `display_covered_testing`. It carries the same `## Git Commands` guardrails.
+- Git guardrails in both prompts: git tools are forbidden unless the user explicitly
+  asked for a git action; the agent must use exactly the remote name/URL and branch name
+  the user gave; it must never claim a branch/commit/push happened unless the tool
+  returned `exit code 0`; it must ask the user for missing branch/repo/commit-message
+  values instead of guessing or defaulting to `origin`/`main`; and it must stop
+  immediately on any git failure without implying success.
 - Coding and testing prompts enforce live `tool_thought` output and a 20-tool-call limit;
   the orchestrator prompt asks for at most 10 tool calls.
 
@@ -237,6 +255,59 @@ Sandbox hardening: `--rm`, `--init`, `--network none`, `--memory 512m`, `--cpus 
 `--cap-drop ALL`, `--security-opt no-new-privileges`, and unprivileged user `65534:65534`.
 The workspace is mounted read-only at `/app`; output is truncated to the last 4,000
 characters. Go, Rust, and Java runs also get `HOME=/tmp` and `GOCACHE=/tmp/go-cache`.
+
+### Git execution tool — `GitExecutionTool` (`backend/tools/git_commands_execution_tool.py`)
+
+Runs a small, restricted set of git commands inside a fixed working directory using
+argument lists (no shell). All user-supplied values are validated before git is invoked,
+and every method returns `exit code <n>` followed by combined stdout/stderr (or an
+`Error: ...` message).
+
+| Tool / method | Git command |
+|---|---|
+| `view_git_branch()` | `git branch` |
+| `view_git_status()` | `git status` |
+| `change_branch(branch_name)` | `git checkout -b feature/<branch_name>` (a `feature/` prefix already present is kept) |
+| `delete_branch(branch_name)` | `git branch -d feature/<branch_name>` |
+| `execute_commit(commit_message)` | `git commit -m "<commit_message>"` |
+| `push_changes(repository, branch)` | `git push <repository> <branch>` |
+
+Validation and safety:
+
+- Constructor checks: `workdir` defaults to the current directory and must exist and be
+  a directory; `timeout_seconds` (default 30) must be a positive integer; the directory
+  must be inside an initialized git repository, otherwise
+  `GitRepositoryNotInitializedError` (a `ValueError` subclass) is raised.
+- `_validate_branch_name` rejects empty names, leading `-`, spaces, `..`, trailing `/`,
+  and `.lock` suffixes; `_validate_remote` rejects URLs and option-like values.
+- `push_changes` only pushes to a remote name the user already configured
+  (`git remote`), and reports the available remotes when the requested one is unknown.
+- All commands run through `_run_git` with a timeout; a missing git binary or a timeout
+  is returned as an error string.
+- `as_tools()` exposes the six methods as LangChain `StructuredTool` objects.
+
+### Agent git capability — `execute_git_commands`
+
+`CodingAgent` and `TestWriter` both expose an async method that runs a git action
+**outside** the code/test generation loop (no LLM call is made), so it can be invoked
+after generation finishes or from a workflow node:
+
+```python
+await agent.execute_git_commands(
+    branch_name=None,      # required for checkout / delete / push
+    repository=None,       # remote name for push (defaults to "origin", must be configured)
+    workdir=None,          # optional other repository directory
+    git_action=None,       # branch | status | checkout | delete | commit | push
+    commit_message=None,   # required for commit
+)
+```
+
+- Action aliases are accepted (`view_git_branch`, `view_git_status`, `change_branch`,
+  `delete_branch`, `execute_commit`, `push_changes`).
+- A validator returns explicit error strings when a required parameter is missing
+  (`branch_name` for checkout/delete/push, `commit_message` for commit) or when the
+  action is unsupported, before any git command runs.
+- Behavior and error handling are covered by the unit tests listed below.
 
 ### Orchestrator routing tools — `CallAgentTools` (`backend/tools/call_agent_tools.py`)
 
@@ -321,12 +392,13 @@ DevBuddy/
 │   │   └── vector_store.py          # ChromaDB vector storage and search
 │   ├── state/
 │   │   └── state.py                 # shared LangGraph state TypedDict
-│   ├── tests/                       # pytest suite (13 test modules)
+│   ├── tests/                       # pytest suite (16 test modules)
 │   └── tools/
 │       ├── call_agent_tools.py      # orchestrator delegation tools
 │       ├── checklist_tools.py       # checklist tools
 │       ├── create_code_file.py      # file tools (CodeTool)
 │       ├── execute_code.py          # Docker sandbox execution tool
+│       ├── git_commands_execution_tool.py  # git execution tool (GitExecutionTool)
 │       ├── tool_thought.py          # chain-of-thought terminal output tool
 │       └── web_search.py            # DuckDuckGo + trafilatura web search tool
 ├── src/
@@ -440,11 +512,12 @@ The test suite lives in `backend/tests/` and covers:
 | `test_agents.py` | Coding, documentation, test-writing agents, and orchestrator routing/context passing |
 | `test_embeddings.py` | Embedding initialization, batching, and API error handling |
 | `test_entry_point.py` | CLI menu, chat loop, setup flow, config checks, and exit handling |
+| `test_git_commands_execution_tool.py` | `GitExecutionTool` constructor validation, not-initialized-repository exception, all git actions (happy paths, invalid input, git failures), and agent `execute_git_commands` integration for coding and testing agents |
 | `test_llm_client.py` | LLM client argument validation and `provider:model` parsing |
 | `test_llm_errors.py` | Provider-agnostic error mapping and readable formatting |
 | `test_llm_providers.py` | `provider:model` forwarding, provider switching, and missing-package errors |
 | `test_loaders.py` | File validation and PDF/DOCX/text/markdown loading |
-| `test_prompts.py` | Coding, testing, and orchestrator system prompts |
+| `test_prompts.py` | Coding, testing, and orchestrator system prompts, including the `## Git Commands` sections and guardrails |
 | `test_search_agent.py` | Web search agent loop, tool calls, errors, and state handling |
 | `test_splitter.py` | Chunk validation and recursive splitting |
 | `test_state.py` | Shared LangGraph state structure |
@@ -463,7 +536,7 @@ Verified run:
 
 ```bash
 pytest -q
-# 190 passed
+# 309 passed
 ```
 
 ---
@@ -478,6 +551,11 @@ pytest -q
   (option `5`) to chain agents.
 - **RAG not wired in:** ingestion and retrieval modules exist and pass unit tests, but no
   agent or workflow node currently calls them.
+- **Git tools wiring:** the six git tools and `execute_git_commands` are wired into the
+  coding and testing agents. Pushing only works to remotes the user has already added
+  (`git remote add ...`) and the workspace (or explicit `workdir`) must be an initialized
+  git repository; otherwise the git tools are not bound and `execute_git_commands`
+  returns an error. `git commit` action does not stage files automatically.
 - **Cleanup bug:** `backend/clean_old_files/clean_old_files_ttl.py` uses `os.path.exists`
   without importing `os`, so a directory it tries to delete raises `NameError`.
 - **Stale requirements file:** `requirements.txt` predates the new web-search dependencies
