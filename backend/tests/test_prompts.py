@@ -38,3 +38,43 @@ def test_code_prompt_requires_defensive_coding():
     prompt = cp.get_coding_prompt(available_tools="create_code_file")
     assert "Defensive coding" in prompt
     assert "Validate every external input" in prompt
+
+
+def _git_prompt():
+    from backend.prompts.code_prompt.code_prompt import CodePrompt
+    from backend.prompts.test_code_prompt.tester_prompt import TestPrompt
+
+    return [
+        CodePrompt().get_coding_prompt(),
+        TestPrompt().get_testing_prompt(code_files=["main.py"]),
+    ]
+
+
+@pytest.mark.parametrize("prompt", _git_prompt())
+def test_prompts_include_git_commands_section_and_tools(prompt):
+    """Both prompts list every git tool inside the Git Commands section."""
+    assert "## Git Commands" in prompt
+    for tool in (
+        "view_git_branch",
+        "view_git_status",
+        "change_branch",
+        "delete_branch",
+        "execute_commit",
+        "push_changes",
+    ):
+        assert tool in prompt
+
+
+@pytest.mark.parametrize("prompt", _git_prompt())
+def test_prompts_include_git_guardrails(prompt):
+    """Both prompts forbid unsolicited git use and hallucinated results."""
+    section = prompt.split("## Git Commands", 1)[1]
+    assert "Guardrail (FORBIDDEN)" in section
+    assert "ONLY when the user" in section
+    assert "Never hallucinate git usage" in section
+    assert "EXACTLY the remote repository" in section
+    assert "ask the user for the" in section
+    assert "must not call any git tool" in section
+    assert "STOP" in section
+    assert "commit message" in section
+
