@@ -59,6 +59,7 @@ def test_prompts_include_git_commands_section_and_tools(prompt):
         "view_git_status",
         "change_branch",
         "delete_branch",
+        "git_add",
         "execute_commit",
         "push_changes",
     ):
