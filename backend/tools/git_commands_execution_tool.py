@@ -1,8 +1,8 @@
 """Git execution tools allowing agents to inspect and manage a repository.
 
 This module defines `GitExecutionTool`, which exposes a small set of safe git
-operations (status, branch listing, branch creation, branch deletion, commit,
-and push) to coding and testing agents. Every command is executed without a
+operations (status, branch listing, branch creation, branch deletion, staging
+files, commit, and push) to coding and testing agents. Every command is executed without a
 shell using an argument list, inside a fixed working directory, and after
 validating all user-supplied values. Pushes are restricted to remotes that the
 user has already configured in the repository.
@@ -223,6 +223,45 @@ class GitExecutionTool:
             return "Error: commit_message must be a non-empty string."
         return None
 
+    def _normalize_filepaths(
+        self, filepaths: list[str] | str
+    ) -> tuple[list[str] | None, str | None]:
+        """Validate and normalize file paths supplied for staging.
+
+        Args:
+            filepaths: A single path string or a list of paths. Entries may be
+                bare filenames, relative paths, or `.` to stage everything.
+
+        Returns:
+            A tuple of the cleaned path list and an error message. The cleaned
+            list is `None` when validation fails, otherwise the error is
+            `None`.
+        """
+        if isinstance(filepaths, str):
+            filepaths = [filepaths]
+        if not isinstance(filepaths, list):
+            return None, "Error: filepaths must be a string or a list of strings."
+        if not filepaths:
+            return None, "Error: filepaths must contain at least one path."
+
+        cleaned: list[str] = []
+        for entry in filepaths:
+            if not isinstance(entry, str) or not entry.strip():
+                return None, "Error: every filepath must be a non-empty string."
+            path = entry.strip()
+            if path.startswith("-"):
+                return None, f"Error: invalid filepath '{entry}'."
+            candidate = Path(path)
+            if (
+                candidate.is_absolute()
+                or candidate.anchor
+                or path.startswith(("/", "\\"))
+                or ".." in candidate.parts
+            ):
+                return None, f"Error: filepath must stay inside the repository: '{entry}'."
+            cleaned.append(path)
+        return cleaned, None
+
     def _validate_remote(self, repository: str) -> str | None:
         """Return an error message if `repository` is not a safe remote name.
 
@@ -344,6 +383,24 @@ class GitExecutionTool:
         feature_branch = self._to_feature_branch(branch_name)
         return self._run_git(["branch", "-d", feature_branch])
 
+    def git_add(self, filepaths: list[str] | str) -> str:
+        """Stage files for the next commit.
+
+        Executes `git add -- <filepaths>`. Accepts a list of file paths, a
+        single file path, bare filenames, or `.` to stage all changes.
+
+        Args:
+            filepaths: File path or list of file paths to stage. Use `["."]`
+                or `"."` to stage every change in the repository.
+
+        Returns:
+            Command output with the exit code, or a validation error.
+        """
+        cleaned, error = self._normalize_filepaths(filepaths)
+        if error is not None:
+            return error
+        return self._run_git(["add", "--", *cleaned])
+
     def execute_commit(self, commit_message: str) -> str:
         """Commit staged changes with the given message.
 
@@ -397,6 +454,7 @@ class GitExecutionTool:
             StructuredTool.from_function(self.view_git_status),
             StructuredTool.from_function(self.change_branch),
             StructuredTool.from_function(self.delete_branch),
+            StructuredTool.from_function(self.git_add),
             StructuredTool.from_function(self.execute_commit),
             StructuredTool.from_function(self.push_changes),
         ]
