@@ -127,6 +127,9 @@ class CodePrompt:
             - `view_git_status()` -> runs `git status`.
             - `change_branch(branch_name)` -> runs `git checkout -b feature/<branch_name>`.
             - `delete_branch(branch_name)` -> runs `git branch -d feature/<branch_name>`.
+            - `git_add(filepaths)` -> runs `git add -- <filepaths>`. Pass a list of
+              file paths (e.g. `["student.py"]` or `["student.py", "teacher.py"]`),
+              a single filepath, a bare filename, or `["."]` to stage all changes.
             - `execute_commit(commit_message)` -> runs `git commit -m "<commit_message>"`.
             - `push_changes(repository, branch)` -> runs `git push <repository> <branch>`.
             
