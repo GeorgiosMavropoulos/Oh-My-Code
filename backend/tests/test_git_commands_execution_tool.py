@@ -23,6 +23,7 @@ GIT_TOOL_NAMES = {
     "view_git_status",
     "change_branch",
     "delete_branch",
+    "git_add",
     "execute_commit",
     "push_changes",
 }
@@ -281,6 +282,46 @@ class TestGitExecutionToolCommands:
         tool = GitExecutionTool(workdir=repo)
         assert tool.delete_branch(branch_name).startswith("Error:")
 
+    def test_git_add_stages_single_file(self, repo):
+        """git_add stages a single file path or bare filename."""
+        tool = GitExecutionTool(workdir=repo)
+        (repo / "new_file.txt").write_text("x", encoding="utf-8")
+        output = tool.git_add(["new_file.txt"])
+        assert output.startswith("exit code 0")
+        assert _git(repo, "status", "--short").stdout.strip() == "A  new_file.txt"
+
+    def test_git_add_stages_multiple_files(self, repo):
+        """git_add stages every filepath in the list."""
+        tool = GitExecutionTool(workdir=repo)
+        (repo / "a.txt").write_text("a", encoding="utf-8")
+        (repo / "sub").mkdir()
+        (repo / "sub" / "b.txt").write_text("b", encoding="utf-8")
+        output = tool.git_add(["a.txt", "sub/b.txt"])
+        assert output.startswith("exit code 0")
+        staged = _git(repo, "diff", "--name-only", "--cached").stdout.split()
+        assert set(staged) == {"a.txt", "sub/b.txt"}
+
+    def test_git_add_accepts_single_string_and_dot(self, repo):
+        """git_add accepts a bare string and '.' to stage all changes."""
+        tool = GitExecutionTool(workdir=repo)
+        (repo / "app.py").write_text("print('v2')\n", encoding="utf-8")
+        (repo / "extra.txt").write_text("x", encoding="utf-8")
+        assert tool.git_add("app.py").startswith("exit code 0")
+        assert tool.git_add(".").startswith("exit code 0")
+        staged = _git(repo, "diff", "--name-only", "--cached").stdout.split()
+        assert set(staged) == {"app.py", "extra.txt"}
+
+    @pytest.mark.parametrize(
+        "filepaths",
+        [[], "", "   ", ["-f"], ["../outside.txt"], ["/etc/passwd"], [None], [123], None],
+    )
+    def test_git_add_rejects_invalid_filepaths(self, repo, filepaths):
+        """Empty, option-like, and out-of-repo filepaths are rejected."""
+        tool = GitExecutionTool(workdir=repo)
+        output = tool.git_add(filepaths)
+        assert output.startswith("Error:")
+        assert _git(repo, "diff", "--cached", "--name-only").stdout.strip() == ""
+
     def test_execute_commit_commits_staged_changes(self, repo):
         """execute_commit records staged changes with the provided message."""
         tool = GitExecutionTool(workdir=repo)
@@ -349,7 +390,7 @@ class TestGitExecutionToolCommands:
         assert output.startswith("exit code 1")
 
     def test_as_tools_exposes_expected_names(self, repo):
-        """as_tools registers all six git tools with stable names."""
+        """as_tools registers all seven git tools with stable names."""
         tool = GitExecutionTool(workdir=repo)
         assert {t.name for t in tool.as_tools()} == GIT_TOOL_NAMES
 
