@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from backend.tools.git_commands_execution_tool import (
+from backend.tools.git.git_commands_execution_tool import (
     GitExecutionTool,
     GitRepositoryNotInitializedError,
 )
@@ -172,7 +172,7 @@ class TestGitExecutionToolInit:
     def test_raises_when_git_binary_is_missing(self, repo):
         """A missing git executable surfaces as the not-initialized exception."""
         with patch(
-            "backend.tools.git_commands_execution_tool.subprocess.run",
+            "backend.tools.git.git_commands_execution_tool.subprocess.run",
             side_effect=FileNotFoundError("git"),
         ):
             with pytest.raises(
@@ -184,7 +184,7 @@ class TestGitExecutionToolInit:
     def test_raises_when_git_check_times_out(self, repo):
         """A timeout while probing the repository surfaces as the custom error."""
         with patch(
-            "backend.tools.git_commands_execution_tool.subprocess.run",
+            "backend.tools.git.git_commands_execution_tool.subprocess.run",
             side_effect=subprocess.TimeoutExpired(["git"], 30),
         ):
             with pytest.raises(GitRepositoryNotInitializedError, match="timed out"):
@@ -398,7 +398,7 @@ class TestGitExecutionToolCommands:
         """A slow git command returns a timeout error instead of raising."""
         tool = GitExecutionTool(workdir=repo, timeout_seconds=1)
         with patch(
-            "backend.tools.git_commands_execution_tool.subprocess.run",
+            "backend.tools.git.git_commands_execution_tool.subprocess.run",
             side_effect=subprocess.TimeoutExpired(["git"], 1),
         ):
             output = tool.view_git_status()
@@ -409,7 +409,7 @@ class TestGitExecutionToolCommands:
         """A missing git binary returns an error string instead of raising."""
         tool = GitExecutionTool(workdir=repo)
         with patch(
-            "backend.tools.git_commands_execution_tool.subprocess.run",
+            "backend.tools.git.git_commands_execution_tool.subprocess.run",
             side_effect=FileNotFoundError("git"),
         ):
             output = tool.view_git_branch()
