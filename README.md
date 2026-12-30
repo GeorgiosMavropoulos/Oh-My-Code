@@ -80,12 +80,14 @@ execution, checklists, and chain-of-thought visibility in the terminal.
   that folder are blocked, and existing user folders are never deleted.
 - **Conversational memory** — LangGraph `InMemorySaver` checkpoints keyed by a per-session
   thread ID, with `messages` carried through the graph state across turns.
-- **Web search module** (`backend/tools/web_search.py`) — DuckDuckGo HTML search,
+- **Web search module** (`backend/tools/search/web_search.py`) — DuckDuckGo HTML search,
   concurrent `httpx` page fetching, and `trafilatura` text extraction, packaged as a
   LangChain tool and exposed through the web search agent.
 - **Document ingestion & retrieval modules** — PDF/DOCX/TXT/MD loaders, recursive text
   splitting, Gemini embeddings, and ChromaDB storage/search are available under
-  `backend/ingestion/` and `backend/retrieval/` (not yet wired into the CLI workflow).
+  `backend/ingestion/` and `backend/retrieval/`, plus the `RagTool` wrapper
+  (`backend/tools/rag/rag.py`) with in-memory embedding storage and cosine-similarity
+  retrieval (not yet wired into the CLI workflow).
 
 ---
 
@@ -223,7 +225,7 @@ never outside the start folder). The `execute_workflow(agent_name)` options are:
 
 ## 🛠️ Tools & hardened sandbox
 
-### File tools — `CodeTool` (`backend/tools/create_code_file.py`)
+### File tools — `CodeTool` (`backend/tools/code/create_code_file.py`)
 
 All paths are resolved inside the workspace (the current working directory by default,
 i.e. the folder the CLI was started in); `..` and absolute paths escaping the workspace
@@ -237,7 +239,7 @@ are rejected.
 | `run_ls(directory_path=".")` | List files and directories inside the workspace |
 | `display_covered_testing(test_cases)` | Format covered test cases as a numbered list |
 
-### Execution tool — `CodeExecutionTool` (`backend/tools/execute_code.py`)
+### Execution tool — `CodeExecutionTool` (`backend/tools/code/execute_code.py`)
 
 Detects the runtime from the file extension and runs the file in an ephemeral Docker
 container with a 30-second timeout:
@@ -258,7 +260,7 @@ Sandbox hardening: `--rm`, `--init`, `--network none`, `--memory 512m`, `--cpus 
 The workspace is mounted read-only at `/app`; output is truncated to the last 4,000
 characters. Go, Rust, and Java runs also get `HOME=/tmp` and `GOCACHE=/tmp/go-cache`.
 
-### Git execution tool — `GitExecutionTool` (`backend/tools/git_commands_execution_tool.py`)
+### Git execution tool — `GitExecutionTool` (`backend/tools/git/git_commands_execution_tool.py`)
 
 Runs a small, restricted set of git commands inside a fixed working directory using
 argument lists (no shell). All user-supplied values are validated before git is invoked,
@@ -316,7 +318,7 @@ await agent.execute_git_commands(
   action is unsupported, before any git command runs.
 - Behavior and error handling are covered by the unit tests listed below.
 
-### Orchestrator routing tools — `CallAgentTools` (`backend/tools/call_agent_tools.py`)
+### Orchestrator routing tools — `CallAgentTools` (`backend/tools/agent/call_agent_tools.py`)
 
 | Tool | Purpose |
 |---|---|
@@ -328,7 +330,7 @@ await agent.execute_git_commands(
 The delegation callbacks live in `OrchestratorAgent`; `CallAgentTools` only wraps them as
 LangChain `StructuredTool` instances.
 
-### Web search — `WebSearchTool` (`backend/tools/web_search.py`)
+### Web search — `WebSearchTool` (`backend/tools/search/web_search.py`)
 
 `WebSearchTool` queries DuckDuckGo's HTML endpoint, extracts result URLs, downloads pages
 concurrently with `httpx`, and strips boilerplate with `trafilatura`. It validates
@@ -339,11 +341,35 @@ cleaned text (falling back to the search snippet when a page cannot be scraped).
 used by `SearchAgent` (workflow option `3`) and exposed to the orchestrator through
 `call_web_search_agent`.
 
+### Document RAG tool — `RagTool` (`backend/tools/rag/rag.py`)
+
+`RagTool` wraps the ingestion pipeline (loaders, text splitter, Gemini embeddings) in
+one class with two public methods:
+
+| Method | Purpose |
+|---|---|
+| `store_document(document_path)` | Load a `.pdf`/`.docx`/`.txt`/`.md` file, split it into chunks, embed them, and store them in memory (re-storing the same path replaces its old chunks) |
+| `retrieve(query, top_k=3)` | Embed the query, rank stored chunks by cosine similarity, and return the top `top_k` chunks joined by `\n\n---\n\n` |
+
+Validation covers constructor arguments (`chunk_size`, `chunk_overlap`, `batch_size`
+1–100), path type/existence/extension, blank documents, empty split results, embedding
+API error strings, malformed or mismatched embedding vectors, empty-store retrieval,
+non-integer or non-positive `top_k`, and vector dimension mismatches.
+
+```python
+rag = RagTool(chunk_size=1000, chunk_overlap=200)
+rag.store_document("docs/notes.md")
+context = rag.retrieve("How does the splitter work?", top_k=3)
+```
+
+The store is in-process (a list of embedded chunks, no ChromaDB), so it is lightweight
+and not yet bound to any agent or workflow node.
+
 ### Coordination tools
 
-- **`ChecklistTool`** (`backend/tools/checklist_tools.py`) — `add_step`,
+- **`ChecklistTool`** (`backend/tools/agent/checklist_tools.py`) — `add_step`,
   `complete_step`, and `format_checklist` for user-visible progress tracking.
-- **`ThoughtTool`** (`backend/tools/tool_thought.py`) — `tool_thought` prints the agent's
+- **`ThoughtTool`** (`backend/tools/agent/tool_thought.py`) — `tool_thought` prints the agent's
   reasoning to the terminal (`THOUGHT: ...`) before each action.
 
 ### Workspace cleanup — `backend/clean_old_files/clean_old_files_ttl.py`
@@ -365,6 +391,9 @@ These modules exist and are unit-tested, but are not connected to the CLI agents
   (`gemini-embedding-2`).
 - **`backend/retrieval/vector_store.py`** — ChromaDB persistent collection; stores chunks
   with deterministic SHA-256 IDs and supports semantic search.
+- **`backend/tools/rag/rag.py`** — `RagTool`, a simple in-memory RAG wrapper around the
+  three ingestion modules above: `store_document()` loads, splits and embeds a document,
+  and `retrieve()` returns the chunks most similar to a query by cosine similarity.
 
 ---
 
@@ -399,15 +428,28 @@ Oh-My-Code/
 │   │   └── vector_store.py          # ChromaDB vector storage and search
 │   ├── state/
 │   │   └── state.py                 # shared LangGraph state TypedDict
-│   ├── tests/                       # pytest suite (16 test modules)
+│   ├── tests/                       # pytest suite (17 test modules), grouped by area
+│   │   ├── agents/                  # coding, search, documentation, test-writer, orchestrator tests
+│   │   ├── core/                    # CLI entry point and shared state tests
+│   │   ├── ingestion/               # loaders, splitter, embeddings tests
+│   │   ├── llm/                     # LLM client, providers, error mapping tests
+│   │   ├── prompts/                 # system prompt tests
+│   │   ├── retrieval/               # vector store tests
+│   │   └── tools/                   # mirror of backend/tools/ (agent, code, git, rag, search)
 │   └── tools/
-│       ├── call_agent_tools.py      # orchestrator delegation tools
-│       ├── checklist_tools.py       # checklist tools
-│       ├── create_code_file.py      # file tools (CodeTool)
-│       ├── execute_code.py          # Docker sandbox execution tool
-│       ├── git_commands_execution_tool.py  # git execution tool (GitExecutionTool)
-│       ├── tool_thought.py          # chain-of-thought terminal output tool
-│       └── web_search.py            # DuckDuckGo + trafilatura web search tool
+│       ├── agent/
+│       │   ├── call_agent_tools.py  # orchestrator delegation tools
+│       │   ├── checklist_tools.py   # checklist tools
+│       │   └── tool_thought.py      # chain-of-thought terminal output tool
+│       ├── code/
+│       │   ├── create_code_file.py  # file tools (CodeTool)
+│       │   └── execute_code.py      # Docker sandbox execution tool
+│       ├── git/
+│       │   └── git_commands_execution_tool.py  # git execution tool (GitExecutionTool)
+│       ├── rag/
+│       │   └── rag.py               # RagTool: embed documents and retrieve chunks
+│       └── search/
+│           └── web_search.py        # DuckDuckGo + trafilatura web search tool
 ├── src/
 │   ├── devbuddy/                    # package source
 │   └── *.cpp                        # C++ provider sketches
@@ -510,28 +552,93 @@ plus the coding and testing checklists.
 
 ---
 
+## 🆕 Recent changes
+
+### RAG tool (`backend/tools/rag/rag.py`)
+
+- Added `RagTool` with two public methods — `store_document(document_path)` and
+  `retrieve(query, top_k=3)` — built on the existing `Loaders`, `TextSplitter` and
+  `Embeddings` classes.
+- Documents are stored as embedded chunks in memory and ranked with pure-Python cosine
+  similarity (no ChromaDB dependency); re-storing the same path replaces its old chunks.
+- Extensive validation with `TypeError`/`ValueError`/`FileNotFoundError`/`RuntimeError`
+  for inputs, files, embedding API failures and vector shape/dimension problems.
+- Module docstring, class/method docstrings and inline comments throughout.
+
+### Tools organized into subpackages
+
+`backend/tools/` flat files were moved into domain folders (with `__init__.py`):
+
+| Folder | Modules |
+|---|---|
+| `agent/` | `call_agent_tools.py`, `checklist_tools.py`, `tool_thought.py` |
+| `code/` | `create_code_file.py`, `execute_code.py` |
+| `git/` | `git_commands_execution_tool.py` |
+| `rag/` | `rag.py` |
+| `search/` | `web_search.py` |
+
+All imports in `backend/agents/` (`coding_agent.py`, `orchestrator_agent.py`,
+`search_agent.py`, `test_writer.py`) and `inference/entry_point.py` were updated to the
+new module paths (for example `backend.tools.code.execute_code`).
+
+### Tests organized into folders
+
+`backend/tests/` now groups test modules by area, mirroring the tools layout:
+
+- `agents/` — `test_agents.py`, `test_search_agent.py`
+- `core/` — `test_entry_point.py`, `test_state.py`
+- `ingestion/` — `test_embeddings.py`, `test_loaders.py`, `test_splitter.py`
+- `llm/` — `test_llm_client.py`, `test_llm_errors.py`, `test_llm_providers.py`
+- `prompts/` — `test_prompts.py`
+- `retrieval/` — `test_vector.py`
+- `tools/agent/test_tool_thought.py`
+- `tools/code/test_tools.py`
+- `tools/git/test_git_commands_execution_tool.py`
+- `tools/rag/test_rag_tools.py`
+- `tools/search/test_web_search_tool.py`
+
+Import paths and `@patch` targets were updated, the `sys.path` bootstrap in
+`test_embeddings.py`/`test_vector.py` now points two levels up to `backend/`, and new
+`__init__.py` files were added to every package folder.
+
+### New tests
+
+- `backend/tests/tools/rag/test_rag_tools.py` — 53 tests covering `store_document` and
+  `retrieve` (real loaders/splitter on temp files, mocked Gemini embeddings): happy
+  paths, re-store replacement, multi-source storage, every invalid input, missing or
+  unsupported files, blank documents, loader/splitter errors, embedding error strings,
+  malformed vectors, similarity ordering, `top_k` handling, and empty-store retrieval.
+
+### Docs
+
+- This README now reflects the new tool/test layout, documents `RagTool`, and lists these
+  changes.
+
+---
+
 ## 🧪 Tests
 
 The test suite lives in `backend/tests/` and covers:
 
 | Test File | Covers |
 |---|---|
-| `test_agents.py` | Coding, documentation, test-writing agents, and orchestrator routing/context passing |
-| `test_embeddings.py` | Embedding initialization, batching, and API error handling |
-| `test_entry_point.py` | CLI menu, chat loop, setup flow, config checks, and exit handling |
-| `test_git_commands_execution_tool.py` | `GitExecutionTool` constructor validation, not-initialized-repository exception, all git actions including `git_add` (single/multiple paths, `.`, invalid/out-of-repo paths, staged-result checks), the seven-tool `as_tools()` names, and agent `execute_git_commands` integration for coding and testing agents |
-| `test_llm_client.py` | LLM client argument validation and `provider:model` parsing |
-| `test_llm_errors.py` | Provider-agnostic error mapping and readable formatting |
-| `test_llm_providers.py` | `provider:model` forwarding, provider switching, and missing-package errors |
-| `test_loaders.py` | File validation and PDF/DOCX/text/markdown loading |
-| `test_prompts.py` | Coding, testing, and orchestrator system prompts, including the `## Git Commands` sections, `git_add` in the tool lists, and guardrails |
-| `test_search_agent.py` | Web search agent loop, tool calls, errors, and state handling |
-| `test_splitter.py` | Chunk validation and recursive splitting |
-| `test_state.py` | Shared LangGraph state structure |
-| `test_tool_thought.py` | Chain-of-thought terminal output tool |
-| `test_tools.py` | File safety, path traversal, Docker flags, language runtimes, and `CallAgentTools` |
-| `test_vector.py` | ChromaDB initialization and validation, chunk IDs, store/retrieve |
-| `test_web_search_tool.py` | Web search validation, HTML result parsing, scraping, and result formatting |
+| `agents/test_agents.py` | Coding, documentation, test-writing agents, and orchestrator routing/context passing |
+| `ingestion/test_embeddings.py` | Embedding initialization, batching, and API error handling |
+| `core/test_entry_point.py` | CLI menu, chat loop, setup flow, config checks, and exit handling |
+| `tools/git/test_git_commands_execution_tool.py` | `GitExecutionTool` constructor validation, not-initialized-repository exception, all git actions including `git_add` (single/multiple paths, `.`, invalid/out-of-repo paths, staged-result checks), the seven-tool `as_tools()` names, and agent `execute_git_commands` integration for coding and testing agents |
+| `llm/test_llm_client.py` | LLM client argument validation and `provider:model` parsing |
+| `llm/test_llm_errors.py` | Provider-agnostic error mapping and readable formatting |
+| `llm/test_llm_providers.py` | `provider:model` forwarding, provider switching, and missing-package errors |
+| `ingestion/test_loaders.py` | File validation and PDF/DOCX/text/markdown loading |
+| `prompts/test_prompts.py` | Coding, testing, and orchestrator system prompts, including the `## Git Commands` sections, `git_add` in the tool lists, and guardrails |
+| `agents/test_search_agent.py` | Web search agent loop, tool calls, errors, and state handling |
+| `ingestion/test_splitter.py` | Chunk validation and recursive splitting |
+| `core/test_state.py` | Shared LangGraph state structure |
+| `tools/agent/test_tool_thought.py` | Chain-of-thought terminal output tool |
+| `tools/code/test_tools.py` | File safety, path traversal, Docker flags, language runtimes, and `CallAgentTools` |
+| `retrieval/test_vector.py` | ChromaDB initialization and validation, chunk IDs, store/retrieve |
+| `tools/rag/test_rag_tools.py` | `RagTool` document storage and retrieval: chunking, embedding, similarity ranking, and input validation |
+| `tools/search/test_web_search_tool.py` | Web search validation, HTML result parsing, scraping, and result formatting |
 
 Run them with:
 
@@ -543,7 +650,7 @@ Verified run:
 
 ```bash
 pytest -q
-# 321 passed
+# 374 passed
 ```
 
 ---
@@ -556,8 +663,8 @@ pytest -q
 - **Full pipeline disabled:** the old chained `generate_code → write_documentation →
   write_tests` branch is no longer wired into `workflow/workflow.py`; use the orchestrator
   (option `5`) to chain agents.
-- **RAG not wired in:** ingestion and retrieval modules exist and pass unit tests, but no
-  agent or workflow node currently calls them.
+- **RAG not wired in:** ingestion, retrieval and the new `RagTool` exist and pass unit
+  tests, but no agent or workflow node currently calls them.
 - **Git tools wiring:** the seven git tools (including `git_add`) and
   `execute_git_commands` are wired into the coding and testing agents. Pushing only works
   to remotes the user has already added (`git remote add ...`) and the workspace (or

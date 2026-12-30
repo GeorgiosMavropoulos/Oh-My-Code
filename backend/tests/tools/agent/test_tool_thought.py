@@ -2,7 +2,7 @@
 
 import pytest
 
-from backend.tools.tool_thought import ThoughtTool
+from backend.tools.agent.tool_thought import ThoughtTool
 
 
 def test_tool_thought_prints_thought(capsys):

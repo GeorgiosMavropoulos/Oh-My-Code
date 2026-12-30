@@ -23,8 +23,8 @@ from backend.prompts.orchestrator_prompt.orchestrator_prompt import (
     OrchestratorPrompt,
 )
 from backend.state.state import State
-from backend.tools.call_agent_tools import CallAgentTools
-from backend.tools.tool_thought import ThoughtTool
+from backend.tools.agent.call_agent_tools import CallAgentTools
+from backend.tools.agent.tool_thought import ThoughtTool
 
 # Isolate context per async/await
 _CURRENT_CONTEXT: ContextVar[Optional[Dict]] = ContextVar(

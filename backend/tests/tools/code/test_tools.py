@@ -3,7 +3,7 @@
 from unittest.mock import MagicMock, patch
 
 
-from backend.tools.execute_code import CodeExecutionTool
+from backend.tools.code.execute_code import CodeExecutionTool
 
 
 def test_run_code_python_success(tmp_path):
@@ -106,7 +106,7 @@ def test_run_code_truncates_long_output(tmp_path):
 
 def test_code_tool_defaults_to_current_working_directory(tmp_path, monkeypatch):
     """CodeTool writes inside the folder the agent was started in by default."""
-    from backend.tools.create_code_file import CodeTool
+    from backend.tools.code.create_code_file import CodeTool
 
     monkeypatch.chdir(tmp_path)
     tool = CodeTool()
@@ -120,7 +120,7 @@ def test_code_tool_defaults_to_current_working_directory(tmp_path, monkeypatch):
 
 def test_code_tool_blocks_writes_outside_start_folder(tmp_path, monkeypatch):
     """Agents cannot create, read, or edit files outside the start folder."""
-    from backend.tools.create_code_file import CodeTool
+    from backend.tools.code.create_code_file import CodeTool
 
     start = tmp_path / "my-project"
     start.mkdir()
@@ -138,7 +138,7 @@ def test_code_tool_blocks_writes_outside_start_folder(tmp_path, monkeypatch):
 
 def test_execution_tool_defaults_to_current_working_directory(tmp_path, monkeypatch):
     """CodeExecutionTool resolves relative files against the start folder."""
-    from backend.tools.execute_code import CodeExecutionTool
+    from backend.tools.code.execute_code import CodeExecutionTool
 
     monkeypatch.chdir(tmp_path)
     assert CodeExecutionTool().workdir == tmp_path.resolve()
@@ -169,7 +169,7 @@ def test_call_agent_tools_delegate_and_expose_names():
     """Routing tools expose the expected names and forward the task."""
     import asyncio
 
-    from backend.tools.call_agent_tools import CallAgentTools
+    from backend.tools.agent.call_agent_tools import CallAgentTools
 
     calls = []
 
@@ -194,7 +194,7 @@ def test_call_agent_tools_optional_web_search_and_documentation_delegates():
     """Optional web search and documentation delegates are exposed and forwarded."""
     import asyncio
 
-    from backend.tools.call_agent_tools import CallAgentTools
+    from backend.tools.agent.call_agent_tools import CallAgentTools
 
     calls = []
 

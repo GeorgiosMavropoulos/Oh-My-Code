@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 import inference.entry_point as entry_point
-from backend.tools.checklist_tools import ChecklistTool
+from backend.tools.agent.checklist_tools import ChecklistTool
 
 
 class FakeGraph:

@@ -19,8 +19,8 @@ from langchain_core.tools import StructuredTool
 from backend.api_errors.error_mapping import LLMErrors
 from backend.llm.llm_client import LLMClient, MODEL_ENV, get_api_key
 from backend.state.state import State
-from backend.tools.tool_thought import ThoughtTool
-from backend.tools.web_search import WebSearchTool
+from backend.tools.agent.tool_thought import ThoughtTool
+from backend.tools.search.web_search import WebSearchTool
 
 SEARCH_SYSTEM_PROMPT = """You are the web search agent of Oh My Code.
 Your job is to research the user's request on the web and report accurate,

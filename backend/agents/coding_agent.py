@@ -22,14 +22,14 @@ from backend.api_errors.error_mapping import LLMErrors
 from backend.llm.llm_client import LLMClient, MODEL_ENV, get_api_key
 from backend.prompts.code_prompt.code_prompt import CodePrompt
 from backend.state.state import State
-from backend.tools.checklist_tools import ChecklistTool
-from backend.tools.create_code_file import CodeTool
-from backend.tools.execute_code import CodeExecutionTool
-from backend.tools.git_commands_execution_tool import (
+from backend.tools.agent.checklist_tools import ChecklistTool
+from backend.tools.code.create_code_file import CodeTool
+from backend.tools.code.execute_code import CodeExecutionTool
+from backend.tools.git.git_commands_execution_tool import (
     GitExecutionTool,
     GitRepositoryNotInitializedError,
 )
-from backend.tools.tool_thought import ThoughtTool
+from backend.tools.agent.tool_thought import ThoughtTool
 
 
 class CodingAgent:

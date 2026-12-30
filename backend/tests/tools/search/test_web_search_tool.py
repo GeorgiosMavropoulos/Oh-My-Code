@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 
-from backend.tools.web_search import WebSearchTool
+from backend.tools.search.web_search import WebSearchTool
 
 
 class FakeResponse:
@@ -197,7 +197,7 @@ class TestWebSearchTool:
         FakeAsyncClient.calls = []
 
         tool = WebSearchTool(default_max_results=5)
-        with patch("backend.tools.web_search.httpx.AsyncClient", FakeAsyncClient):
+        with patch("backend.tools.search.web_search.httpx.AsyncClient", FakeAsyncClient):
             results = asyncio.run(tool.search_ddg_html("  python async  "))
 
         assert results == [
@@ -230,7 +230,7 @@ class TestWebSearchTool:
         FakeAsyncClient.calls = []
 
         tool = WebSearchTool()
-        with patch("backend.tools.web_search.httpx.AsyncClient", FakeAsyncClient):
+        with patch("backend.tools.search.web_search.httpx.AsyncClient", FakeAsyncClient):
             with pytest.raises(httpx.HTTPStatusError):
                 asyncio.run(tool.search_ddg_html("python"))
 
@@ -245,7 +245,7 @@ class TestWebSearchTool:
         result = {"title": "t", "url": "https://example.com", "snippet": "fallback"}
 
         with patch(
-            "backend.tools.web_search.trafilatura.extract", return_value="A" * 500
+            "backend.tools.search.web_search.trafilatura.extract", return_value="A" * 500
         ) as mock_extract:
             enriched = asyncio.run(tool.fetch_and_clean(client, result, max_chars=100))
 
@@ -264,7 +264,7 @@ class TestWebSearchTool:
         client.get = AsyncMock(return_value=FakeResponse(text="<html>no text</html>"))
         result = {"title": "t", "url": "https://example.com", "snippet": "snippet text"}
 
-        with patch("backend.tools.web_search.trafilatura.extract", return_value=None):
+        with patch("backend.tools.search.web_search.trafilatura.extract", return_value=None):
             enriched = asyncio.run(tool.fetch_and_clean(client, result))
 
         assert enriched["content"] == "snippet text"
@@ -309,7 +309,7 @@ class TestWebSearchTool:
             ]
         )
 
-        with patch("backend.tools.web_search.httpx.AsyncClient", FakeAsyncClient):
+        with patch("backend.tools.search.web_search.httpx.AsyncClient", FakeAsyncClient):
             output = asyncio.run(tool.custom_web_search.coroutine(tool, "query"))
 
         assert "[1] First\nURL: https://one.example\nContent:\nC1\n" in output
