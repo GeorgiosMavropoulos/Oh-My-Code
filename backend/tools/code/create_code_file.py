@@ -1,3 +1,4 @@
+from __future__ import annotations
 """Tools allowing LLM agents to safely create, read, and inspect code files.
 
 All file operations are strictly confined to a designated workspace directory
@@ -5,7 +6,7 @@ All file operations are strictly confined to a designated workspace directory
 the agent in) to stay synchronized with `CodeExecutionTool` and prevent
 path-traversal access outside that folder.
 """
-from __future__ import annotations
+
 
 import subprocess
 from pathlib import Path
@@ -180,7 +181,7 @@ class CodeTool:
             StructuredTool.from_function(self.read_file),
             StructuredTool.from_function(self.display_covered_testing),
             StructuredTool.from_function(self.run_ls),
-            StructuredTool.from_function(self.edit_file),
+            StructuredTool.from_function(self.edit_file),]
 
 """Tools allowing LLM agents to safely create, read, and inspect code files.
 
